@@ -14,6 +14,8 @@ import { newId } from "../lib/id";
 import { parseCsv } from "../lib/csv";
 import { buildDemoShop, type LeadRow } from "../lib/demo";
 import { founderPush, allowedEndpoint } from "../lib/webpush";
+import { adminCredentials, adminVersion, resetTokenOk, completeReset } from "../lib/admin-auth";
+import { qrSvg } from "../lib/qr";
 import { createLoginToken, ensureSeller } from "../lib/seller";
 import { whatsappTemplate } from "../lib/notify";
 import { html, esc, raw, rupees, Raw } from "../lib/html";
@@ -49,23 +51,24 @@ function setupHtml(secret: string) {
 <li>Come back and log in with your password and the 6-digit code.</li></ol>
 <p class="hint">This key is shown only on this page. Refreshing creates a new one.</p></div></div>`);
 }
-admin.get("/admin/login", (c) => c.html(loginHtml(undefined, !!c.env.ADMIN_TOTP_SECRET)));
+admin.get("/admin/login", async (c) => c.html(loginHtml(undefined, !!(await adminCredentials(c.env)).totp)));
 admin.post("/admin/login", async (c) => {
-  if (!c.env.ADMIN_PASSWORD) return c.html(loginHtml("ADMIN_PASSWORD is not set yet. Add it under Settings, Variables and Secrets.", false), 503);
+  const cred = await adminCredentials(c.env);
+  if (!cred.set) return c.html(loginHtml("ADMIN_PASSWORD is not set yet. Add it under Settings, Variables and Secrets.", false), 503);
   // Durable limiter (shared across all Worker instances): 8 attempts per 15 minutes per IP, and 20 per hour overall.
   const ip = clientIp(c.req.raw);
   if (!(await dbRateLimit(c.env.DB, `adminlogin:${ip}`, 8, 15 * 60_000)) || !(await dbRateLimit(c.env.DB, "adminlogin:all", 20, 60 * 60_000)))
-    return c.html(loginHtml("Too many attempts. Try again later.", !!c.env.ADMIN_TOTP_SECRET), 429);
+    return c.html(loginHtml("Too many attempts. Try again later.", !!cred.totp), 429);
   const form = await c.req.parseBody();
   const pw = String(form.password ?? "");
-  if (!timingSafeEqual(pw, c.env.ADMIN_PASSWORD)) return c.html(loginHtml("Wrong password or code.", !!c.env.ADMIN_TOTP_SECRET), 401);
-  if (!c.env.ADMIN_TOTP_SECRET) {
+  if (!(await cred.check(pw))) return c.html(loginHtml("Wrong password or code.", !!cred.totp), 401);
+  if (!cred.totp) {
     // Production refuses to open the panel without 2-step login; show a one-time setup key instead of a session.
     if (isDeployed(c.env)) return c.html(setupHtml(newTotpSecret()));
-  } else if (!(await verifyTotp(c.env.ADMIN_TOTP_SECRET, String(form.code ?? "").trim()))) {
+  } else if (!(await verifyTotp(cred.totp, String(form.code ?? "").trim()))) {
     return c.html(loginHtml("Wrong password or code.", true), 401);
   }
-  const s = await signSession({ role: "admin", id: "founder", exp: Math.floor(Date.now() / 1000) + 7 * 86400 }, secretOf(c.env));
+  const s = await signSession({ role: "admin", id: "founder", exp: Math.floor(Date.now() / 1000) + 7 * 86400, v: cred.version }, secretOf(c.env));
   setCookie(c, COOKIE, s, { httpOnly: true, secure: isDeployed(c.env), sameSite: "Strict", path: "/", maxAge: 7 * 86400 });
   return c.redirect("/admin");
 });
@@ -75,11 +78,56 @@ admin.post("/admin/logout", (c) => {
 });
 
 const guard: MiddlewareHandler<AppBindings> = async (c, next) => {
-  if (c.req.path === "/admin/login" || c.req.path === "/admin/logout") return next();
+  if (c.req.path === "/admin/login" || c.req.path === "/admin/logout" || c.req.path === "/admin/reset") return next();
   const p = await verifySession(getCookie(c, COOKIE), secretOf(c.env));
   if (!p || p.role !== "admin") return c.redirect("/admin/login");
+  // After a password reset, sessions from before it no longer open the panel.
+  if ((p.v ?? 0) !== (await adminVersion(c.env))) { deleteCookie(c, COOKIE, { path: "/" }); return c.redirect("/admin/login"); }
   return next();
 };
+
+// ---------- one-time reset of the founder login (link made by Vedhin Technology, single use, short expiry) ----------
+function resetHtml(token: string, secret: string, error?: string) {
+  const uri = `otpauth://totp/Vedhin%20Admin:founder?secret=${secret}&issuer=Vedhin%20Admin&digits=6&period=30`;
+  return authPage("Reset login", html`<div class="panel"><div class="panel-b"><h1 style="font-size:22px;margin-bottom:6px">नया पासवर्ड और Authenticator</h1>
+<p class="muted" style="margin:0 0 14px">यह लिंक एक ही बार चलेगा। पुराना पासवर्ड और पुराने लॉग इन इसके बाद बंद हो जाएँगे।</p>
+${error ? html`<div class="toast e" role="alert">${error}</div>` : ""}
+<form method="post" action="/admin/reset"><input type="hidden" name="t" value="${token}"><input type="hidden" name="secret" value="${secret}">
+<div class="field"><label for="p1">नया पासवर्ड (कम से कम 10 अक्षर)</label><input id="p1" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></div>
+<div class="field"><label for="p2">पासवर्ड दोबारा</label><input id="p2" name="password2" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></div>
+<ol style="padding-left:20px;margin:6px 0 14px;display:grid;gap:8px"><li>Google Authenticator खोलें, <b>+</b> दबाएँ, <b>Scan a QR code</b> चुनें और नीचे का QR स्कैन करें। इसी फ़ोन पर हों तो <b>Enter a setup key</b> चुनकर नीचे की key डालें।</li>
+<li>Authenticator में <b>Vedhin Admin</b> का 6 अंकों वाला कोड नीचे डालें। पुरानी Vedhin वाली एंट्री हो तो उसे हटा दें।</li></ol>
+<div style="display:grid;place-items:center;margin-bottom:10px">${raw(qrSvg(uri, { size: 200, label: "Authenticator QR" }))}</div>
+<div style="margin-bottom:14px;padding:10px;border:1px dashed var(--line);border-radius:9px;background:#FAFBFC;font-weight:700;font-size:15px;letter-spacing:.1em;word-break:break-all;text-align:center">${secret}</div>
+<div class="field"><label for="code">Authenticator का 6 अंकों वाला कोड</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></div>
+<button class="btn" style="width:100%;min-height:44px">सेव करें और लॉग इन करें</button></form></div></div>`);
+}
+const expiredHtml = () => authPage("Link expired", html`<div class="panel"><div class="panel-b"><h1 style="font-size:22px;margin-bottom:6px">यह लिंक अब नहीं चलेगा</h1><p class="muted" style="margin:0">लिंक एक ही बार चलता है और थोड़ी देर में ख़त्म हो जाता है। नया लिंक Claude से माँग लें।</p></div></div>`);
+admin.get("/admin/reset", async (c) => {
+  c.header("cache-control", "no-store");
+  c.header("referrer-policy", "no-referrer");
+  const t = c.req.query("t") ?? "";
+  if (!(await resetTokenOk(c.env, t))) return c.html(expiredHtml(), 410);
+  return c.html(resetHtml(t, newTotpSecret()));
+});
+admin.post("/admin/reset", async (c) => {
+  c.header("cache-control", "no-store");
+  const ip = clientIp(c.req.raw);
+  if (!(await dbRateLimit(c.env.DB, `adminreset:${ip}`, 10, 15 * 60_000))) return c.html(expiredHtml(), 429);
+  const f = await c.req.parseBody();
+  const t = String(f.t ?? ""), secret = String(f.secret ?? ""), pw = String(f.password ?? ""), pw2 = String(f.password2 ?? ""), code = String(f.code ?? "").trim();
+  if (!(await resetTokenOk(c.env, t))) return c.html(expiredHtml(), 410);
+  if (!/^[A-Z2-7]{32}$/.test(secret)) return c.html(expiredHtml(), 400);
+  if (pw.length < 10 || pw.length > 128) return c.html(resetHtml(t, secret, "पासवर्ड कम से कम 10 अक्षर का रखें।"), 400);
+  if (pw !== pw2) return c.html(resetHtml(t, secret, "दोनों पासवर्ड एक जैसे नहीं हैं।"), 400);
+  if (!(await verifyTotp(secret, code))) return c.html(resetHtml(t, secret, "Authenticator का कोड सही नहीं है। नया कोड डालकर फिर कोशिश करें।"), 400);
+  const v = await completeReset(c.env, t, pw, secret);
+  if (v === null) return c.html(expiredHtml(), 410);
+  await audit(c.env, "login_reset", "founder");
+  const s = await signSession({ role: "admin", id: "founder", exp: Math.floor(Date.now() / 1000) + 7 * 86400, v }, secretOf(c.env));
+  setCookie(c, COOKIE, s, { httpOnly: true, secure: isDeployed(c.env), sameSite: "Strict", path: "/", maxAge: 7 * 86400 });
+  return c.redirect("/admin?m=" + encodeURIComponent("New password and authenticator saved."));
+});
 admin.use("/admin", guard);
 admin.use("/admin/*", guard);
 
@@ -94,7 +142,7 @@ function normCategory(s: string): string {
   return "ladies_dress";
 }
 const catLabel = (c: string | null | undefined) => (c === "jewellery" ? "Jewellery" : c === "ladies_dress" ? "Ladies dress" : c ?? "");
-const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", whatsapp_followup: "Sent a WhatsApp follow-up", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", support_paid: "Recorded a support payment", backup_download: "Downloaded a backup", push_on: "Turned on phone notifications" };
+const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", whatsapp_followup: "Sent a WhatsApp follow-up", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", support_paid: "Recorded a support payment", backup_download: "Downloaded a backup", push_on: "Turned on phone notifications", login_reset: "Reset the founder login" };
 
 // ---------- overview ----------
 admin.get("/admin", async (c) => {
