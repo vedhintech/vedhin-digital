@@ -31,6 +31,27 @@ free until paying clients come in.
 6. Telegram bot for your alerts (free): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
 7. Gemini free key (photo to product, voice notes): AI_PROVIDER=gemini, GEMINI_API_KEY.
 
+## Already in the code (founder asked for these on 19 Dec)
+- Client self-service: seller portal to change products, prices, stock, orders, shop details, colours and logo.
+- Client support chat: the seller WhatsApp bot takes changes by chat (design, add product by photo, price, stock,
+  sold out) and alerts the founder on Telegram when a person is needed.
+- One shared WhatsApp number for all shops: buyers are routed to the right shop by the #slug tag. This is the
+  cheapest design: one Meta setup, replies inside 24 hours free. Trade-off: buyers see the Vedhin number, not the
+  shop's own. A shop's own number needs its own Meta setup each (paid-later option).
+
+## Phases
+1. Done on this branch: buyer assistant, UPI QR, personal outreach message.
+2. Templates and look: 10 complete multi-page templates per category. Order: artificial jewellery, ladies dress,
+   mobile shop and accessories, then more categories. Category SVG logo maker, licensed demo photo set.
+3. Builder: enter business name, Google Maps link, phone, social links in the founder panel (or a builder chat)
+   and the site is ready with logo and template. Lead CSV import already exists.
+4. Founder money view: Rs 499 plan, sales and revenue dashboard (paid shops, money in, renewals due), and a
+   payment hook for Vedhin Technology's own gateway (Razorpay/Cashfree in Vedhin's name, added later).
+5. Smarter buyer assistant: Instagram links on every product, "order on WhatsApp" from a product, order
+   summary in chat, cheap AI only for questions the rules cannot answer (budget capped per shop).
+6. Later: client's own domain or hosting (export or point the domain), monthly maintenance plan, Instagram DM
+   assistant after Meta app review.
+
 ## Next to build (free)
 - 10 complete multi-page templates per category, jewellery first (home, collections, product, about, contact,
   policies, track order). Today there is one dress and one jewellery design with 5 colour palettes.
