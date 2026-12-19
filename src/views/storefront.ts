@@ -3,6 +3,8 @@ import { PALETTES, FONT_PAIRS, parseTheme, logoSvg, type Theme } from "../lib/th
 import type { Shop } from "../types";
 import { LANGS, isRtl, trFor, type Lang, type Tr, type UiKey } from "../i18n";
 import { en } from "../i18n/ui-en";
+import { qrSvg, upiUri } from "../lib/qr";
+import { buyerGreeting } from "../lib/buyer-bot";
 
 export interface ProductRow {
   id: string;
@@ -87,6 +89,7 @@ label{display:block;font-weight:600;margin:14px 0 6px}
 input,select,textarea{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);font:400 16px var(--body);color:var(--text)}
 textarea{min-height:96px}
 .panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:18px}
+.qr{display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px 0 14px}.qr svg{width:220px;height:220px;border-radius:8px;border:1px solid var(--border)}
 .line{display:grid;grid-template-columns:64px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--border)}
 .line img{width:64px;height:80px;object-fit:cover;border-radius:8px}
 .qty{display:inline-flex;align-items:center;gap:6px}.qty button{width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--surface);font-size:20px;cursor:pointer}
@@ -163,7 +166,7 @@ function card(shop: Shop, T: Tr, pr: ProductRow): Raw {
 <div class="tx"><h3>${pr.name}</h3><div><span class="price">${rupees(pr.price)}</span>${pr.mrp && pr.mrp > pr.price ? html`<span class="mrp">${rupees(pr.mrp)}</span>` : ""}</div>${sold ? html`<span class="tag so">${T("soldOut")}</span>` : ""}</div></a>`;
 }
 
-export function homePage(shop: Shop, L: Lang, products: ProductRow[]): string {
+export function homePage(shop: Shop, L: Lang, products: ProductRow[], botNumber?: string | null): string {
   const T = trFor(L);
   const theme = parseTheme(shop.theme_json, shop.name, shop.category);
   const jewel = variantOf(shop) === "jewellery";
@@ -175,7 +178,8 @@ export function homePage(shop: Shop, L: Lang, products: ProductRow[]): string {
   const announcement = theme.announcement || T("announcement");
   const story = theme.story || T("story", { shop: shop.name });
   const cats = [...new Set(products.map((x) => x.category).filter(Boolean))] as string[];
-  const wa = waLink(shop.whatsapp || shop.phone, `Hi, I found ${shop.name} on your website.`);
+  // With the buyer assistant on, the button opens the shop's WhatsApp assistant (pre-filled with the shop tag).
+  const wa = botNumber ? waLink(botNumber, buyerGreeting(shop.slug)) : waLink(shop.whatsapp || shop.phone, `Hi, I found ${shop.name} on your website.`);
   const sec: Record<string, () => Raw | string> = {
     announcement_bar: () => html`<div class="ann">${announcement}</div>`,
     hero: () => html`<div class="hero"><div class="wrap"><h1>${headline}</h1><p>${sub}</p><a class="btn light" href="#collection">${cta}</a></div></div><div class="lehariya" aria-hidden="true"></div>`,
@@ -195,7 +199,7 @@ ${products.length ? html`<div class="grid">${products.map((x) => card(shop, T, x
   return layout(shop, L, `${shop.name}${shop.tagline ? " | " + shop.tagline : ""}`, raw(body + bar));
 }
 
-export function productPage(shop: Shop, L: Lang, pr: ProductRow, images: { url: string }[]): string {
+export function productPage(shop: Shop, L: Lang, pr: ProductRow, images: { url: string }[], botNumber?: string | null): string {
   const T = trFor(L);
   let attrs: Record<string, unknown> = {};
   try {
@@ -209,7 +213,7 @@ export function productPage(shop: Shop, L: Lang, pr: ProductRow, images: { url: 
   };
   const sold = pr.sold_out === 1 || pr.stock <= 0;
   const img = safeUrl(images[0]?.url);
-  const wa = waLink(shop.whatsapp || shop.phone, `Hi, I would like to ask about "${pr.name}".`);
+  const wa = botNumber ? waLink(botNumber, buyerGreeting(shop.slug, pr.name)) : waLink(shop.whatsapp || shop.phone, `Hi, I would like to ask about "${pr.name}".`);
   const body = html`<div class="wrap"><div class="pd">
 <div class="im">${img ? raw(`<img src="${esc(img)}" alt="${esc(pr.name)}" width="800" height="1000">`) : ""}</div>
 <div><h1 style="font-size:clamp(28px,6vw,40px)">${pr.name}</h1>
@@ -291,11 +295,12 @@ export function orderPage(shop: Shop, L: Lang, o: OrderView, key: string): strin
   const idx = Math.max(0, STEPS.indexOf(o.status as (typeof STEPS)[number]));
   const cancelled = o.status === "cancelled" || o.status === "returned";
   const upi = shop.upi_id && o.payment_method === "upi_manual" && (o.payment_status === "pending" || o.payment_status === "proof_uploaded" || o.payment_status === "rejected");
-  const upiLink = upi ? `upi://pay?pa=${encodeURIComponent(shop.upi_id!)}&pn=${encodeURIComponent(shop.name)}&am=${o.total}&cu=INR&tn=${encodeURIComponent("Order " + o.number)}` : "";
+  const upiLink = upi ? upiUri(shop.upi_id!, shop.name, o.total, "Order " + o.number) : "";
   const body = html`<div class="wrap" style="padding-top:24px;max-width:600px"><h1 style="font-size:32px">${T("orderNo", { n: o.number })}</h1><p>${T("orderGreeting", { name: o.buyer_name, shop: shop.name })}</p>
 <div class="panel">${o.items.map((i) => html`<div style="display:flex;justify-content:space-between;padding:4px 0"><span>${i.name} x ${i.qty}</span><span>${rupees(i.price * i.qty)}</span></div>`)}<div class="total"><span>${T("total")}</span><span>${rupees(o.total)}</span></div></div>
 ${upi ? html`<div class="panel" style="margin-top:16px"><h3 style="font-size:22px">${T("payNow")}</h3>
 ${o.payment_status === "rejected" ? html`<p class="err">${T("payRejected")}</p>` : ""}
+<div class="qr">${raw(qrSvg(upiLink, { label: T("scanToPay") }))}<p class="note">${T("scanToPay")}</p></div>
 <p>${T("upiId")}: <strong>${shop.upi_id}</strong></p>
 <p><a class="btn" href="${upiLink}">${T("payViaUpi", { amount: rupees(o.total) })}</a></p>
 <p class="note">${T("payNote")}</p>

@@ -8,6 +8,7 @@ import { signSession, verifySession, timingSafeEqual } from "../lib/auth";
 import { secretOf, isDeployed } from "../lib/secret";
 import { rateLimit, dbRateLimit, clientIp } from "../lib/rate";
 import { verifyTotp, newTotpSecret } from "../lib/totp";
+import { personalMessage, personalWaLink } from "../lib/outreach";
 import { newId } from "../lib/id";
 import { parseCsv } from "../lib/csv";
 import { buildDemoShop, type LeadRow } from "../lib/demo";
@@ -106,7 +107,7 @@ admin.get("/admin", async (c) => {
     one(c.env, "SELECT COUNT(*) n FROM shops WHERE paid_at IS NOT NULL"),
     one(c.env, "SELECT COUNT(*) n FROM shops WHERE plan = 'support'"),
     one(c.env, "SELECT COUNT(*) n FROM shops"),
-    one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub')", dayStart),
+    one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual')", dayStart),
     one(c.env, "SELECT COUNT(*) n FROM orders WHERE created_at >= ?", new Date(now.getTime() - 7 * 86400_000).toISOString()),
   ]);
   const { results: hot } = await db.prepare("SELECT id, business_name, phone, area, score FROM leads WHERE stage = 'hot' ORDER BY score DESC, created_at DESC LIMIT 5").all<{ id: string; business_name: string; phone: string | null; area: string | null; score: number }>();
@@ -254,7 +255,8 @@ admin.get("/admin/leads/:id", async (c) => {
 <div class="panel"><div class="panel-h"><h2>1. Call permission</h2>${hasConsent ? html`<span class="badge" style="--c:#167C4A">Allowed</span>` : ""}</div><div class="panel-b"><form method="post" action="/admin/leads/${l.id}/consent"><div class="field"><label for="dec">Outcome of your call</label><select id="dec" name="decision"><option value="yes">Yes, WhatsApp is allowed</option><option value="no">No, not interested</option></select></div><div class="field"><label for="nt">What the seller said</label><input id="nt" name="note" maxlength="200"></div><button class="btn s">Save permission</button></form>
 ${consents.length ? html`<ul class="list" style="margin:14px -18px -18px;border-top:1px solid var(--line2)">${consents.map((x) => html`<li><div class="g"><b>${x.channel === "call" ? "Call" : x.channel}</b><span>${fmt(x.granted_at)}${x.note ? ` | ${x.note}` : ""}</span></div>${x.revoked_at ? html`<span class="badge" style="--c:#B42318">Revoked</span>` : ""}</li>`)}</ul>` : ""}</div></div>
 <div class="panel"><div class="panel-h"><h2>Bot chat link</h2></div><div class="panel-b">${botLink ? html`<p class="muted sm" style="margin:0 0 10px">Send this from your own WhatsApp. The seller taps it, sends "Hi", and the assistant replies. Free.</p><input id="blink" readonly value="${botLink}" onclick="this.select()" style="width:100%;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#FAFBFC;font:600 13px Inter,sans-serif"><div style="margin-top:10px"><button type="button" class="btn s sm" onclick="var i=document.getElementById('blink');navigator.clipboard.writeText(i.value).then(function(){this.textContent='Copied'}.bind(this),function(){i.select()})">Copy link</button></div>` : html`<p class="muted sm" style="margin:0">Not set up yet. Add the <b>WHATSAPP_BOT_NUMBER</b> variable (digits with country code) to turn this on.</p>`}</div></div>
-<div class="panel"><div class="panel-h"><h2>2. Send preview link</h2></div><div class="panel-b"><p class="muted" style="margin:0 0 12px">Only after permission. Max ${outreachCap(c.env)} per day, with a STOP line.</p><form method="post" action="/admin/leads/${l.id}/send-whatsapp"><button class="btn" ${hasConsent && shop ? "" : "disabled"}>Send on WhatsApp</button></form>${hasConsent && shop ? "" : html`<p class="hint">${!hasConsent ? "Record call permission first." : "Build the demo website first."}</p>`}</div></div>
+<div class="panel"><div class="panel-h"><h2>2. Send preview link</h2></div><div class="panel-b"><p class="muted" style="margin:0 0 12px">Only after permission. Max ${outreachCap(c.env)} per day, with a STOP line.</p><form method="post" action="/admin/leads/${l.id}/send-whatsapp"><button class="btn" ${hasConsent && shop ? "" : "disabled"}>Send on WhatsApp</button></form>${hasConsent && shop ? "" : html`<p class="hint">${!hasConsent ? "Record call permission first." : "Build the demo website first."}</p>`}
+<p class="muted sm" style="margin:14px 0 8px">Or send it yourself from your own WhatsApp. The message has this shop's name, area and demo link.</p><form method="post" action="/admin/leads/${l.id}/send-personal" target="_blank"><button class="btn s" ${shop && l.stage !== "lost" ? "" : "disabled"}>Open in my WhatsApp</button></form></div></div>
 <div class="panel"><div class="panel-h"><h2>3. Seller login link</h2></div><div class="panel-b"><p class="muted" style="margin:0 0 12px">Create a one-time link so the seller can open their portal.</p><form method="post" action="/admin/leads/${l.id}/login-link"><button class="btn s" ${shop && l.phone ? "" : "disabled"}>Create login link</button></form></div></div>
 <div class="panel"><div class="panel-h"><h2>Stage and notes</h2></div><div class="panel-b"><form method="post" action="/admin/leads/${l.id}/stage"><div class="inl"><div><label for="st">Stage</label><select id="st" name="stage">${STAGES.map((s) => html`<option value="${s}" ${l.stage === s ? "selected" : ""}>${STAGE_LABEL[s]}</option>`)}</select></div><button class="btn s">Update</button></div></form>
 <form method="post" action="/admin/leads/${l.id}/note" style="margin-top:16px"><div class="field"><label for="nts">Notes</label><textarea id="nts" name="notes" maxlength="1000">${l.notes ?? ""}</textarea></div><button class="btn s">Save notes</button></form></div></div>
@@ -305,7 +307,7 @@ admin.post("/admin/leads/:id/send-whatsapp", async (c) => {
   const consent = await c.env.DB.prepare("SELECT id FROM consents WHERE lead_id = ? AND revoked_at IS NULL").bind(l.id).first();
   if (!consent) return back(undefined, "No permission record. Call the lead and get permission first.");
   if (!l.shop_id) return back(undefined, "Build the demo website first.");
-  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub')", istDayStartIso());
+  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual')", istDayStartIso());
   const cap = outreachCap(c.env);
   if (sent >= cap) return back(undefined, `Today's limit (${cap}) is reached. Send tomorrow.`);
   const shop = await c.env.DB.prepare("SELECT slug, name FROM shops WHERE id = ?").bind(l.shop_id).first<{ slug: string; name: string }>();
@@ -316,6 +318,28 @@ admin.post("/admin/leads/:id/send-whatsapp", async (c) => {
   await c.env.DB.prepare("UPDATE leads SET stage = 'demo_sent' WHERE id = ? AND stage IN ('new','called','permission')").bind(l.id).run();
   await audit(c.env, "whatsapp_outreach", l.id, { sent: ok });
   return back(ok ? "WhatsApp sent." : `WhatsApp is not connected yet. Send this link yourself: ${link}`);
+});
+
+// Founder sends the first message himself from his own WhatsApp: we prepare a personal message and open wa.me.
+// Same daily cap as automatic sends; the lead's STOP is respected (lost leads are refused).
+admin.post("/admin/leads/:id/send-personal", async (c) => {
+  const l = await getLead(c.env, c.req.param("id"));
+  const back = (m?: string, e?: string) => c.redirect(go(`/admin/leads/${c.req.param("id")}`, m, e));
+  if (!l || !l.phone) return back(undefined, "No phone number.");
+  if (l.stage === "lost") return back(undefined, "This lead said no or asked us to stop. Do not message again.");
+  if (!l.shop_id) return back(undefined, "Build the demo website first.");
+  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual')", istDayStartIso());
+  const cap = outreachCap(c.env);
+  if (sent >= cap) return back(undefined, `Today's limit (${cap}) is reached. Send tomorrow, so your number stays safe.`);
+  const shop = await c.env.DB.prepare("SELECT slug FROM shops WHERE id = ?").bind(l.shop_id).first<{ slug: string }>();
+  if (!shop) return back(undefined, "Shop not found.");
+  const text = personalMessage({ ...l, phone: l.phone }, `${new URL(c.req.url).origin}/s/${shop.slug}`);
+  const wa = personalWaLink(l.phone, text);
+  if (!wa) return back(undefined, "The phone number does not look like an Indian mobile number.");
+  await c.env.DB.prepare("INSERT INTO outreach_queue (id, lead_id, status, created_at, sent_at) VALUES (?,?,?,?,?)").bind(newId(), l.id, "manual", new Date().toISOString(), new Date().toISOString()).run();
+  await c.env.DB.prepare("UPDATE leads SET stage = 'demo_sent' WHERE id = ? AND stage IN ('new','called','permission')").bind(l.id).run();
+  await audit(c.env, "whatsapp_outreach", l.id, { manual: true });
+  return c.redirect(wa);
 });
 
 admin.post("/admin/leads/:id/login-link", async (c) => {

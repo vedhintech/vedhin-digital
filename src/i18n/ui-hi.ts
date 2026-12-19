@@ -53,6 +53,7 @@ export const hi: Partial<Record<UiKey, string>> = {
   orderGreeting: "नमस्ते {name}, {shop} को आपका ऑर्डर मिल गया है।",
   payNow: "अभी भुगतान करें",
   payRejected: "आपका पिछला भुगतान कन्फ़र्म नहीं हो पाया। कृपया जाँचकर ट्रांज़ैक्शन ID फिर से भेजें।",
+  scanToPay: "किसी भी UPI ऐप (GPay, PhonePe, Paytm) से स्कैन करके पेमेंट करें",
   upiId: "UPI ID",
   payViaUpi: "अपने UPI ऐप में {amount} चुकाएँ",
   payNote: "भुगतान के बाद नीचे ट्रांज़ैक्शन (UTR) नंबर डालें। पैसा बैंक में आने पर विक्रेता कन्फ़र्म करेगा।",

@@ -7,7 +7,7 @@ import { sameOrigin } from "../middleware/security";
 import { t } from "../i18n/hinglish";
 import { newId } from "../lib/id";
 import { hmac, timingSafeEqual } from "../lib/auth";
-import { secretOf } from "../lib/secret";
+import { trackKey } from "../lib/order-key";
 import { rateLimit, clientIp } from "../lib/rate";
 import { email, whatsappText } from "../lib/notify";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
@@ -16,6 +16,9 @@ import { langMw, tt } from "../middleware/lang";
 import { homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
 
 export const storefront = new Hono<AppBindings>();
+
+/** The platform bot number, when the buyer assistant is switched on (BUYER_BOT=on). Otherwise buttons go to the seller. */
+const buyerBotNumber = (env: AppBindings["Bindings"]) => (env.BUYER_BOT === "on" && (env.WHATSAPP_BOT_NUMBER ?? "").replace(/\D/g, "").length >= 10 ? env.WHATSAPP_BOT_NUMBER! : null);
 
 storefront.use("/s/:slug/*", langMw, resolveShop);
 storefront.use("/s/:slug/api/*", sameOrigin);
@@ -115,9 +118,6 @@ const orderSchema = z.object({
   payment_method: z.enum(["upi_manual", "cod"]),
 });
 
-async function trackKey(env: AppBindings["Bindings"], shopId: string, number: number) {
-  return (await hmac(secretOf(env), `order:${shopId}:${number}`)).slice(0, 24);
-}
 
 export async function notifySeller(env: AppBindings["Bindings"], shop: { name: string; email: string | null; whatsapp: string | null; phone: string | null }, subject: string, text: string) {
   await email(env, shop.email, subject, text);
@@ -215,7 +215,7 @@ storefront.get("/s/:slug", async (c) => {
   const shop = c.var.shop;
   const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 100`).bind(shop.id).all<ProductRow>();
   await logView(c, shop.id, shop.status, "view", { page: "home" });
-  return c.html(homePage(shop, c.var.lang, results));
+  return c.html(homePage(shop, c.var.lang, results, buyerBotNumber(c.env)));
 });
 
 storefront.get("/s/:slug/p/:id", async (c) => {
@@ -224,7 +224,7 @@ storefront.get("/s/:slug/p/:id", async (c) => {
   if (!p) return c.html(trackPage(shop, c.var.lang, tt(c, "errProductNotFound")), 404);
   const { results: images } = await c.env.DB.prepare("SELECT url FROM product_images WHERE product_id = ? AND shop_id = ? ORDER BY sort").bind(p.id, shop.id).all<{ url: string }>();
   await logView(c, shop.id, shop.status, "view", { page: "product", id: p.id });
-  return c.html(productPage(shop, c.var.lang, p, images));
+  return c.html(productPage(shop, c.var.lang, p, images, buyerBotNumber(c.env)));
 });
 
 storefront.get("/s/:slug/cart", (c) => c.html(cartPage(c.var.shop, c.var.lang)));

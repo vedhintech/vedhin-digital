@@ -20,6 +20,8 @@ export interface Env {
   WHATSAPP_TEMPLATE_OPENING?: string;
   /** Bot's WhatsApp number, digits only with country code, e.g. 919876543210. Used for wa.me click-to-chat links. */
   WHATSAPP_BOT_NUMBER?: string;
+  /** "on" = buyers chat with the shop assistant on the bot number (src/lib/buyer-bot.ts). Off by default. */
+  BUYER_BOT?: string;
   RESEND_API_KEY?: string;
   MAIL_FROM?: string;
 }

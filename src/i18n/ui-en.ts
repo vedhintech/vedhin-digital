@@ -53,6 +53,7 @@ export const en = {
   orderGreeting: "Hi {name}, {shop} has received your order.",
   payNow: "Pay now",
   payRejected: "We could not confirm your last payment. Please check and send the transaction ID again.",
+  scanToPay: "Scan with any UPI app (GPay, PhonePe, Paytm) to pay",
   upiId: "UPI ID",
   payViaUpi: "Pay {amount} in your UPI app",
   payNote: "After paying, enter the transaction (UTR) number below. The seller confirms once the money reaches their bank.",

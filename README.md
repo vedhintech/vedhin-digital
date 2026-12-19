@@ -11,12 +11,15 @@ Done-for-you online shops for small sellers (ladies dress + jewellery, Jodhpur/J
 | WhatsApp bot (signature check, idempotent, Hinglish menu, design by chat, add product by photo, price/stock/sold-out, limits, STOP, escalation) | `src/lib/bot.ts`, `src/routes/webhooks.ts` |
 | Cron (hourly: expire previews, hot-lead scoring + Telegram alert; 9 PM IST digest) | `src/cron.ts` |
 | AI provider interface (stub, Gemini) | `src/ai/` |
+| Buyer WhatsApp assistant (products, prices, order status, payment link, UTR/screenshot, talk to seller; rules only, `BUYER_BOT=on`) | `src/lib/buyer-bot.ts` |
+| UPI QR on the order page | `src/lib/qr.ts` |
+| Personal first message per lead, opened in the founder's own WhatsApp | `src/lib/outreach.ts` |
 
 ## Try it locally (no Cloudflare needed)
 ```
 npm install
 npm run preview      # demo shops + seller login link + admin (password: admin) on http://localhost:8799
-npm test             # 93 tests
+npm test             # 131 tests
 npm run typecheck
 ```
 
@@ -45,7 +48,6 @@ Panel: import leads, "Demo website banayein", call the seller, record permission
 ## Known limits (honest list)
 - Photos are stored as uploaded (type checked by real file bytes, max 5 MB). WebP conversion needs Cloudflare Images (paid), so it is skipped.
 - Voice notes are transcribed with Gemini (free tier, needs `AI_PROVIDER=gemini` and `GEMINI_API_KEY`). Order-changing commands (confirm, dispatch) must be typed, because voice can mishear numbers.
-- No QR image for UPI (UPI app link + UPI ID are shown; seller QR upload is a later add-on).
 - Razorpay/Cashfree auto-payment, live courier tracking API, comment-to-DM and the marketplace are Phase 2 (see `docs/01-PRD.md`).
 - Free-tier limits and WhatsApp/Gemini rates change: re-check before launch.
 - Legal text in `docs/08-LEGAL-AND-CONSENT.md` is a working draft: get a CA/lawyer to review.
