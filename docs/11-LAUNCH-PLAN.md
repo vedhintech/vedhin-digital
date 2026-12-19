@@ -155,3 +155,10 @@ Each shop gets its own demo link, and the dashboard shows when it is opened. Not
   minutes, not the founder's own visits) and every founder alert. Keys: var VAPID_PUBLIC_KEY, secret VAPID_PRIVATE_JWK.
   Devices are in push_subs (migration 0010, applied on vedhin-db and vedhin-db-preview).
 - New pages: /admin/orders (all shops; "Needs the shop" filter) and /admin/app (install steps, notifications, log out).
+
+## Founder login reset (Dec 19)
+- /admin/reset?t=<token>: one-time link (only the token's SHA-256 is stored in admin_reset_tokens, single use, short
+  expiry). The founder sets a new password and scans a new authenticator QR, confirms with a code; then the login lives
+  in admin_auth (PBKDF2 password hash, authenticator key encrypted with a key derived from SESSION_SECRET) and every older
+  session ends (session version). Until the first reset, ADMIN_PASSWORD / ADMIN_TOTP_SECRET secrets are used.
+- To make a new link: insert sha256(token) with expires_at into admin_reset_tokens (migration 0011).

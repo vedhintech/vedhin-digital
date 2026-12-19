@@ -32,6 +32,8 @@ export interface SessionPayload {
   role: "seller" | "admin";
   id: string;
   exp: number; // epoch seconds
+  /** Admin only: login version; a password reset raises it and ends older sessions. */
+  v?: number;
 }
 
 export async function signSession(p: SessionPayload, secret: string): Promise<string> {
