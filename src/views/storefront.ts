@@ -168,6 +168,7 @@ textarea{min-height:96px}
 .sr{position:absolute;left:-9999px}
 @media(prefers-reduced-motion:no-preference){.hero h1,.hero p,.hero .ctas{animation:rise .7s cubic-bezier(.2,.7,.2,1) both}.hero p{animation-delay:.08s}.hero .ctas{animation-delay:.16s}.arch{animation:fade .9s ease-out both .1s}@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}@keyframes fade{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@supports not (color:color-mix(in srgb,red,blue)){:root{--wash:var(--surface);--shadow:0 6px 20px rgba(0,0,0,.08)}header.top{background:var(--bg)}.hero{background:var(--bg)}.cat span{background:linear-gradient(transparent,rgba(0,0,0,.6))}.arch::after{border-color:var(--accent)}.btn.ghost{border-color:var(--border)}.bar{background:var(--surface)}.footer small{border-top-color:rgba(255,255,255,.18)}}
 `;
 }
 
@@ -244,7 +245,7 @@ export function layout(shop: Shop, L: Lang, title: string, body: Raw | string, o
   const langSel = `<select id="langsel" class="lang" aria-label="${esc(T("language"))}">${LANGS.map((l) => `<option value="${l.code}"${l.code === L ? " selected" : ""} lang="${l.code}">${esc(l.name)}</option>`).join("")}</select>`;
   return `<!doctype html><html lang="${L}" dir="${isRtl(L) ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <meta name="description" content="${esc((opts.desc ?? shop.tagline ?? shop.name).slice(0, 160))}"><meta name="theme-color" content="${p.primary}">${seoHead(shop, title, opts)}
-<link rel="manifest" href="${base(shop)}/manifest.webmanifest">${preview ? '<meta name="robots" content="noindex,nofollow">' : ""}
+<link rel="manifest" href="${base(shop)}/manifest.webmanifest"><link rel="icon" href="${base(shop)}/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="${base(shop)}/icon.svg">${preview ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="${FONT_PAIRS[variant]!.link}">${scriptFont}
 <style>${css(variant, theme.palette)}${EXTRA_CSS}</style></head>
 <body data-slug="${esc(shop.slug)}">
