@@ -21,6 +21,8 @@ export interface AiProvider {
   translate(text: string, target: string): Promise<{ text: string | null; usage: UsageInfo }>;
   /** Speech to text for a seller voice note (Hindi, English, Hinglish, other Indian languages). Null when unavailable. */
   transcribe(audio: { mime: string; base64: string }): Promise<{ text: string | null; usage: UsageInfo }>;
+  /** Last-resort answer for a shop chat question, using only the shop facts given. Null when no AI is configured. */
+  answerShop(question: string, facts: string, language: string): Promise<{ text: string | null; usage: UsageInfo }>;
 }
 
 export class StubAiProvider implements AiProvider {
@@ -38,6 +40,9 @@ export class StubAiProvider implements AiProvider {
     return { text: null, usage: { inputTokens: 0, outputTokens: 0 } };
   }
   async transcribe() {
+    return { text: null, usage: { inputTokens: 0, outputTokens: 0 } };
+  }
+  async answerShop() {
     return { text: null, usage: { inputTokens: 0, outputTokens: 0 } };
   }
 }

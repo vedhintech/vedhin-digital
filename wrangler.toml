@@ -19,6 +19,12 @@ crons = ["0 * * * *"]
 [vars]
 APP_ENV = "production"
 AI_PROVIDER = "gemini"
+# Founder alerts by email (used when Telegram is not set). Also needs secrets RESEND_API_KEY + var MAIL_FROM.
+# Every alert subject starts with "[Vedhin Digital]" so the Gmail label/filter "Vedhin Digital" catches it.
+FOUNDER_EMAIL = "vedhin.technology@gmail.com"
+# Where sellers pay Vedhin Technology the setup (Rs 499) and support (Rs 99/month) fees. Change here any time.
+VEDHIN_UPI_ID = "bsrrawalwas1@ybl"
+VEDHIN_UPI_NAME = "Vedhin Technology"
 
 # ---------------------------------------------------------------------------
 # Worker Previews (`npx wrangler preview`, used by Workers Builds for non-production branches / PRs).
@@ -30,6 +36,8 @@ AI_PROVIDER = "gemini"
 #  - APP_ENV = "preview" is treated like production for security (secure cookies, 2-step admin login, HSTS).
 # ---------------------------------------------------------------------------
 [previews.vars]
+VEDHIN_UPI_ID = "bsrrawalwas1@ybl"
+VEDHIN_UPI_NAME = "Vedhin Technology"
 APP_ENV = "preview"
 AI_PROVIDER = "stub"
 

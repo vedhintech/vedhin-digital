@@ -9,6 +9,7 @@ import { getAiProvider } from "../ai/provider";
 import { parseTheme, sanitizeThemePatch, PALETTES } from "./theme";
 import { createLoginToken, ensureSeller } from "./seller";
 import { PRICE_RE } from "./scoring";
+import { handleBuyer } from "./buyer-bot";
 
 const SHOP_COLS = "id, slug, name, tagline, category, status, expires_at, plan, template_id, theme_json, logo_url, phone, whatsapp, email, maps_url, address, instagram, facebook, youtube, upi_id, upi_qr_url";
 export const LIMITS = {
@@ -166,6 +167,11 @@ export async function handleIncoming(env: Env, msg0: Incoming, baseUrl: string):
   const ctx = await resolve(env, phone);
 
   if (ctx.kind === "unknown") {
+    // Buyers of a shop (came from the shop's WhatsApp button, or have an order) get the shop assistant.
+    if (env.BUYER_BOT === "on") {
+      const buyer = await handleBuyer(env, msg, baseUrl);
+      if (buyer) return buyer;
+    }
     await telegram(env, `Unknown number messaged on WhatsApp (…${phone.slice(-4)}): "${msg.text.slice(0, 80)}"`);
     return [catalogFor(detectLang(msg.text) ?? BOT_DEFAULT).unknownNumber];
   }

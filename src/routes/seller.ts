@@ -12,7 +12,11 @@ import { whatsappText } from "../lib/notify";
 import { attrsFromForm, saveImage, PRODUCT_LIMIT } from "../lib/seller";
 import { parseTheme, sanitizeThemePatch } from "../lib/theme";
 import { getAiProvider } from "../ai/provider";
-import { portal, loginPage, productForm, themeForm, chipFor, ORDER_FILTERS, html, raw, rupees, safeUrl } from "../views/portal";
+import { portal, loginPage, productForm, themeForm, chipFor, assistantPage, ORDER_FILTERS, html, raw, rupees, safeUrl } from "../views/portal";
+import { assistantTurn, loadState, saveState, freshState } from "../lib/seller-assistant";
+import { saveOrder } from "../lib/orders";
+import { trackKey } from "../lib/order-key";
+import { buyerUpdateText } from "../lib/outreach";
 
 export const seller = new Hono<AppBindings>();
 seller.use("/seller/*", sameOrigin);
@@ -84,6 +88,7 @@ seller.get("/seller", async (c) => {
 <div class="card"><div class="muted">Confirmed sales so far</div><strong style="font-size:26px">${rupees(total)}</strong></div>
 <div class="card"><strong>Your shop link</strong><p style="word-break:break-all"><a href="${link}">${link}</a></p>
 <p><a class="btn s" href="https://wa.me/?text=${encodeURIComponent(`${shop.name}: ${link}`)}">Share on WhatsApp</a></p></div>
+<div class="card"><strong>Instagram bio link</strong><p class="muted">Put this in your Instagram bio. Followers see your products, order, pay by UPI and track the parcel.</p><p style="word-break:break-all"><a href="${link}/links">${link}/links</a></p></div>
 ${chatLink ? html`<div class="card"><strong>Chat with your assistant</strong><p class="muted">Send photos, change prices, check orders. Just type like you talk.</p><a class="btn ok big" href="${chatLink}" target="_blank" rel="noopener">Open WhatsApp chat</a></div>` : ""}
 <a class="btn big" href="/seller/products/new">Add a new product</a>`;
   return c.html(portal(shop, "home", "Home", body, flash(c)));
@@ -185,6 +190,44 @@ seller.post("/seller/products/:id/delete", async (c) => {
   return c.redirect(back("/seller/products", "Product removed."));
 });
 
+// ---- Vedhin assistant (guided chat, no AI calls) ----
+const HOME_Q = ["नया प्रोडक्ट जोड़ें", "मेरे प्रोडक्ट", "आज के ऑर्डर", "मदद"];
+seller.get("/seller/assistant", async (c) => {
+  const shop = c.var.shop;
+  let st = await loadState(c.env, shop.id);
+  let quick: string[] = HOME_Q;
+  if (!st.log.length) {
+    const out = await assistantTurn(c.env, shop, freshState(), { text: "" });
+    st = out.state; quick = out.quick;
+    await saveState(c.env, shop.id, st);
+  } else {
+    // Buttons for this turn come from the last answer (labels only; each one just sends its own text back).
+    try {
+      const q = JSON.parse(c.req.query("q") ?? "null");
+      quick = Array.isArray(q) ? q.filter((x): x is string => typeof x === "string").slice(0, 8).map((x) => x.slice(0, 40)) : st.step === "idle" ? HOME_Q : [];
+    } catch { quick = st.step === "idle" ? HOME_Q : []; }
+  }
+  c.header("Cache-Control", "no-store");
+  return c.html(assistantPage(shop, st.log, quick, flash(c)));
+});
+seller.post("/seller/assistant", async (c) => {
+  const shop = c.var.shop;
+  if (!rateLimit(`assist:${shop.id}`, 120, 10 * 60_000)) return c.redirect(back("/seller/assistant", undefined, "Too many messages. Wait a few minutes."));
+  const form = await c.req.parseBody();
+  const text = typeof form.text === "string" ? form.text : "";
+  let image: string | null = null;
+  if (form.image instanceof File && form.image.size > 0) {
+    image = await saveImage(c.env, shop.id, form.image);
+    if (!image) return c.redirect(back("/seller/assistant", undefined, "Send a JPG, PNG or WebP photo up to 5 MB."));
+  }
+  if (!text.trim() && !image) return c.redirect("/seller/assistant");
+  const st = await loadState(c.env, shop.id);
+  const out = await assistantTurn(c.env, shop, st, { text, image });
+  await saveState(c.env, shop.id, out.state);
+  // Quick replies for the next turn are rebuilt from the state on GET; keep them for this view via a short cookie-free hint.
+  return c.redirect("/seller/assistant?q=" + encodeURIComponent(JSON.stringify(out.quick)).slice(0, 1500));
+});
+
 // AI draft from photo (limited, goes through AiProvider; stub unless configured)
 seller.post("/seller/api/draft-from-photo", async (c) => {
   const shop = c.var.shop;
@@ -223,7 +266,7 @@ seller.get("/seller/orders", async (c) => {
   const shop = c.var.shop;
   const f = FILTER_SQL[c.req.query("f") ?? ""] ? (c.req.query("f") as string) : "all";
   const { results } = await c.env.DB.prepare(`SELECT id, number, created_at, buyer_name, city, total, status, payment_status, payment_method FROM orders WHERE shop_id = ? AND ${FILTER_SQL[f]} ORDER BY created_at DESC LIMIT 100`).bind(shop.id).all<{ id: string; number: number; buyer_name: string; city: string; total: number; status: string; payment_status: string }>();
-  const body = html`<h1>Orders</h1><div class="sw" style="margin:10px 0">${Object.entries(ORDER_FILTERS).map(([k, label]) => html`<a class="btn ${k === f ? "" : "s"}" style="min-height:40px" href="/seller/orders?f=${k}">${label}</a>`)}</div>
+  const body = html`<div class="row"><h1>Orders</h1><a class="btn" href="/seller/orders/new">New order</a></div><p class="muted">Got an order on Instagram, WhatsApp or by phone? Tap "New order" to add it here.</p><div class="sw" style="margin:10px 0">${Object.entries(ORDER_FILTERS).map(([k, label]) => html`<a class="btn ${k === f ? "" : "s"}" style="min-height:40px" href="/seller/orders?f=${k}">${label}</a>`)}</div>
 ${results.length ? results.map((o) => html`<a class="card" style="display:block;text-decoration:none;color:inherit" href="/seller/orders/${o.id}"><div class="row"><strong>#${o.number} ${o.buyer_name}</strong><span>${rupees(o.total)}</span></div><div class="row"><span class="muted">${o.city}</span>${chipFor(o)}</div></a>`) : html`<div class="card">No orders in this list yet.</div>`}`;
   return c.html(portal(shop, "orders", "Orders", body, flash(c)));
 });
@@ -231,6 +274,61 @@ ${results.length ? results.map((o) => html`<a class="card" style="display:block;
 async function ownOrder(c: { env: AppBindings["Bindings"] }, shopId: string, id: string) {
   return c.env.DB.prepare("SELECT * FROM orders WHERE id = ? AND shop_id = ?").bind(id, shopId).first<Record<string, string | number | null>>();
 }
+
+// ---- Orders that come in on Instagram DM, WhatsApp or phone ----
+seller.get("/seller/orders/new", async (c) => {
+  const shop = c.var.shop;
+  const { results } = await c.env.DB.prepare("SELECT id, name, price, stock FROM products WHERE shop_id = ? AND active = 1 AND sold_out = 0 AND stock > 0 AND COALESCE(source,'') != 'demo' ORDER BY name LIMIT 200").bind(shop.id).all<{ id: string; name: string; price: number; stock: number }>();
+  const qty = (max: number) => raw(Array.from({ length: Math.min(10, max) + 1 }, (_, i) => `<option value="${i}">${i}</option>`).join(""));
+  const body = html`<h1>New order</h1><p class="muted">For orders from Instagram DM, WhatsApp or phone. The customer gets a link to pay and to track the parcel.</p>
+<form method="post" action="/seller/orders/new">
+<div class="card"><strong>What did they order?</strong>
+${results.length ? results.map((p) => html`<div class="row" style="margin:8px 0"><span>${p.name} <span class="muted">${rupees(p.price)}, stock ${p.stock}</span></span><select name="q_${p.id}" style="width:84px" aria-label="Quantity of ${p.name}">${qty(p.stock)}</select></div>`) : html`<p class="muted">No products in stock. You can still add an item below.</p>`}
+<label for="cn">Other item (not on the site)</label><input id="cn" name="custom_name" maxlength="80" placeholder="e.g. Custom name necklace">
+<div class="row"><div style="flex:1"><label for="cp">Price (₹)</label><input id="cp" name="custom_price" inputmode="numeric" maxlength="6"></div><div style="width:110px"><label for="cq">Qty</label><input id="cq" name="custom_qty" inputmode="numeric" maxlength="2" value="1"></div></div></div>
+<div class="card"><strong>Customer</strong>
+<label for="bn">Name</label><input id="bn" name="name" required maxlength="80">
+<label for="bp">Mobile (10 digits)</label><input id="bp" name="phone" inputmode="numeric" required maxlength="10" pattern="[6-9][0-9]{9}">
+<label for="ba">Address</label><textarea id="ba" name="address" required maxlength="300"></textarea>
+<div class="row"><div style="flex:1"><label for="bz">Pincode</label><input id="bz" name="pincode" inputmode="numeric" required maxlength="6" pattern="[1-9][0-9]{5}"></div><div style="flex:1"><label for="bc">City</label><input id="bc" name="city" required maxlength="60"></div></div>
+<label for="pm">Payment</label><select id="pm" name="payment_method"><option value="upi_manual">UPI (customer pays from the link)</option><option value="cod">Cash on delivery</option></select></div>
+<button class="btn big">Save order</button></form>`;
+  return c.html(portal(shop, "orders", "New order", body, flash(c)));
+});
+
+const manualSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  phone: z.string().regex(/^[6-9]\d{9}$/),
+  address: z.string().trim().min(8).max(300),
+  pincode: z.string().regex(/^[1-9]\d{5}$/),
+  city: z.string().trim().min(2).max(60),
+  payment_method: z.enum(["upi_manual", "cod"]),
+});
+seller.post("/seller/orders/new", async (c) => {
+  const shop = c.var.shop;
+  const form = await c.req.parseBody();
+  const d = manualSchema.safeParse(form);
+  if (!d.success) return c.redirect(back("/seller/orders/new", undefined, "Fill in the customer's name, 10-digit mobile, address, 6-digit pincode and city."));
+  if (d.data.payment_method === "upi_manual" && !shop.upi_id) return c.redirect(back("/seller/orders/new", undefined, "Add your UPI ID in the Shop tab first, or choose cash on delivery."));
+  const lines: { id: string | null; name: string; qty: number; price: number }[] = [];
+  for (const [k, v] of Object.entries(form)) {
+    if (!k.startsWith("q_")) continue;
+    const q = Math.min(10, Math.max(0, parseInt(String(v), 10) || 0));
+    if (!q) continue;
+    const p = await c.env.DB.prepare("SELECT id, name, price FROM products WHERE id = ? AND shop_id = ? AND active = 1").bind(k.slice(2), shop.id).first<{ id: string; name: string; price: number }>();
+    if (p) lines.push({ id: p.id, name: p.name, qty: q, price: p.price });
+  }
+  const cn = String(form.custom_name ?? "").trim().slice(0, 80);
+  if (cn) {
+    const cp = parseInt(String(form.custom_price ?? ""), 10), cq = Math.min(10, Math.max(1, parseInt(String(form.custom_qty ?? "1"), 10) || 1));
+    if (!(cp >= 1 && cp <= 500000)) return c.redirect(back("/seller/orders/new", undefined, "Enter the price of the other item."));
+    lines.push({ id: null, name: cn, qty: cq, price: cp });
+  }
+  if (!lines.length) return c.redirect(back("/seller/orders/new", undefined, "Choose at least one item."));
+  const saved = await saveOrder(c.env, shop.id, d.data, lines, d.data.payment_method, "seller");
+  if (!saved.ok) return c.redirect(back("/seller/orders/new", undefined, saved.error === "stock" ? "Not enough stock for one of the items." : "Could not save the order. Try again."));
+  return c.redirect(back(`/seller/orders/${saved.id}`, `Order #${saved.number} saved. Send it to the customer on WhatsApp below.`));
+});
 
 seller.get("/seller/orders/:id", async (c) => {
   const shop = c.var.shop;
@@ -243,10 +341,15 @@ seller.get("/seller/orders/:id", async (c) => {
   const canConfirmCod = o.payment_method === "cod" && st === "placed";
   const canPack = st === "confirmed";
   const canDispatch = (st === "confirmed" || st === "packed") && (ps === "confirmed" || ps === "cod");
+  // Free customer updates: a tap opens the seller's own WhatsApp with the message and the customer's private order link.
+  const orderLink = `${new URL(c.req.url).origin}/s/${shop.slug}/order/${o.number}?k=${await trackKey(c.env, shop.id, o.number as number)}`;
+  const waText = buyerUpdateText({ shop: shop.name, name: o.buyer_name as string, number: o.number as number, total: o.total as number, status: st, paymentStatus: ps, method: o.payment_method as string, courier: o.courier as string | null, trackingId: o.tracking_id as string | null, link: orderLink });
+  const waHref = `https://wa.me/91${o.buyer_phone as string}?text=${encodeURIComponent(waText)}`;
   const body = html`<h1>Order #${o.number as number}</h1><p>${chipFor({ status: st, payment_status: ps })}</p>
 <div class="card"><strong>${o.buyer_name as string}</strong><br><a href="tel:${o.buyer_phone as string}">${o.buyer_phone as string}</a><br>${o.address as string}<br>${o.city as string} - ${o.pincode as string}</div>
 <div class="card">${items.map((i) => html`<div class="row"><span>${i.name} x ${i.qty}</span><span>${rupees(i.price * i.qty)}</span></div>`)}<div class="row"><strong>Total</strong><strong>${rupees(o.total as number)}</strong></div>
 <div class="muted">${o.payment_method === "cod" ? "Cash on delivery" : "UPI"}${o.utr ? " | UTR: " + o.utr : ""}</div></div>
+<div class="card"><strong>Update the customer</strong><p class="muted">Opens your WhatsApp with this message and their order link. You press send.</p><p style="white-space:pre-wrap;font-size:14px;background:var(--bg);padding:10px;border-radius:10px">${waText}</p><a class="btn ok big" href="${waHref}" target="_blank" rel="noopener">Send on WhatsApp</a></div>
 ${canPay ? html`<div class="card"><strong>Payment</strong><p class="muted">Check your bank / UPI app and confirm only after the money has arrived.</p>
 <form method="post" action="/seller/orders/${o.id as string}/payment" class="row"><button name="action" value="confirm" class="btn ok" style="flex:1">Money received, confirm</button><button name="action" value="reject" class="btn er">Nahi aaya</button></form></div>` : ""}
 ${canConfirmCod ? html`<form method="post" action="/seller/orders/${o.id as string}/payment"><button name="action" value="confirm" class="btn ok big">Confirm COD order</button></form>` : ""}

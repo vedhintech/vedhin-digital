@@ -26,7 +26,7 @@ Lead management, preview expiry control, hot-lead alerts (Telegram), consent log
 Buyer-side chatbot, buyer login/Gmail, Razorpay auto-payment, live courier API, marketplace/directory, comment-to-DM automation, multi-language beyond the buyer UI switcher and seller bot language matching (see DECISIONS.md 2026-11-22), native Play Store/App Store apps, 3D heavy pages.
 
 ## 5. Pricing
-- **Setup Rs 1999** one-time. "Lifetime" = jab tak platform chal raha hai, subdomain hosting ke saath, fair-use limits ke andar (define in 08-LEGAL).
+- **Setup Rs 499** one-time. "Lifetime" = jab tak platform chal raha hai, subdomain hosting ke saath, fair-use limits ke andar (define in 08-LEGAL).
 - **Rs 499/month support plan** (optional): bug support, chatbot fair-use, 2 changes/month. Pehla mahina free. Seller checkout ke last page pe add kar sakta hai.
 - Add-ons: custom domain, Razorpay setup (Rs 499), extra template (Rs 499), festival banner (Rs 299), footer branding hatana (Rs 299), 3D hero (Rs 999).
 - 2 free changes, uske baad Rs 99/change (jo plan me nahi aata).

@@ -66,7 +66,7 @@ describe("bot conversation", () => {
   it("menu and fixed plan text (prices come from constants, never AI)", async () => {
     expect((await say("9811111111", "hi"))[0]).toContain("1. Change design");
     const plan = (await say("9811111111", "6"))[0]!;
-    expect(plan).toContain("₹1999");
+    expect(plan).toContain("₹499");
     expect(plan).toContain("₹499");
   });
   it("design commands update theme slots without AI", async () => {
@@ -129,7 +129,7 @@ describe("bot conversation", () => {
     await say("9811111111", "7");
     expect(alerts.some((a) => a.includes("CALL REQUESTED"))).toBe(true);
     const r = await say("9811111111", "kitna paisa lagega");
-    expect(r[0]).toContain("₹1999");
+    expect(r[0]).toContain("₹499");
     expect(alerts.some((a) => a.includes("PRICE QUESTION"))).toBe(true);
   });
   it("voice notes get an honest reply; unknown text twice escalates", async () => {
@@ -179,7 +179,7 @@ describe("seller chat language (replies in the seller's own language)", () => {
     expect(r[0]).toContain("डिज़ाइन बदलें");
     expect(stateLang("9822222222")).toBe("hi");
     expect((await say("9822222222", "रंग गुलाबी"))[0]).toContain("/s/lang-shop");
-    expect((await say("9822222222", "६"))[0]).toContain("₹1999");
+    expect((await say("9822222222", "६"))[0]).toContain("₹499");
   });
   it("short ambiguous messages keep the previous language", async () => {
     await say("9822222222", "mujhe menu dikhao");

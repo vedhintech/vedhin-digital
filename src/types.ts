@@ -20,8 +20,16 @@ export interface Env {
   WHATSAPP_TEMPLATE_OPENING?: string;
   /** Bot's WhatsApp number, digits only with country code, e.g. 919876543210. Used for wa.me click-to-chat links. */
   WHATSAPP_BOT_NUMBER?: string;
+  /** "on" = buyers chat with the shop assistant on the bot number (src/lib/buyer-bot.ts). Off by default. */
+  BUYER_BOT?: string;
   RESEND_API_KEY?: string;
   MAIL_FROM?: string;
+  /** Founder alerts by email when Telegram is not configured (needs RESEND_API_KEY and MAIL_FROM). */
+  FOUNDER_EMAIL?: string;
+  /** Vedhin Technology's own UPI ID, where sellers pay the setup and support fees (pricing page QR + UPI app link). */
+  VEDHIN_UPI_ID?: string;
+  /** Name shown in the buyer's UPI app for VEDHIN_UPI_ID. */
+  VEDHIN_UPI_NAME?: string;
 }
 
 export interface Shop {

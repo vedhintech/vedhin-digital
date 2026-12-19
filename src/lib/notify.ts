@@ -7,6 +7,8 @@ const maskEmail = (e: string) => e.replace(/^(.).*(@.*)$/, "$1***$2");
 /** Founder alerts via Telegram. No-op (logged) when not configured. Never throws. */
 export async function telegram(env: Env, text: string): Promise<boolean> {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
+    // The founder can get the same alerts by email instead (FOUNDER_EMAIL + Resend), when Telegram is not set up.
+    if (env.FOUNDER_EMAIL && env.RESEND_API_KEY && env.MAIL_FROM) return email(env, env.FOUNDER_EMAIL, alertSubject(text), text);
     console.log("[telegram:stub]", maskPhones(text));
     return false;
   }
@@ -80,4 +82,11 @@ export async function whatsappTemplate(env: Env, to: string, template: string, p
   } catch {
     return false;
   }
+}
+
+/** Every founder alert mail starts with this, so one Gmail filter or label catches all of them. */
+export const ALERT_PREFIX = "[Vedhin Digital]";
+export function alertSubject(text: string): string {
+  const first = text.split("\n")[0]!.replace(/\s+/g, " ").trim().slice(0, 70);
+  return `${ALERT_PREFIX} ${first || "Alert"}`;
 }

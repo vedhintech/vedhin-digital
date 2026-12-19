@@ -21,7 +21,8 @@ app.get("/health", async (c) => {
   return c.json({ status: "ok", db: row?.ok === 1, env: c.env.APP_ENV, time: new Date().toISOString() });
 });
 
-app.get("/", (c) => c.json({ name: "Vedhin Digital", message: "Platform is running." }));
+app.get("/", (c) => (c.req.header("accept") ?? "").includes("text/html") ? c.redirect("/pricing") : c.json({ name: "Vedhin Digital", message: "Platform is running." }));
+app.get("/robots.txt", (c) => c.text(`User-agent: *\nDisallow: /admin\nDisallow: /seller\nDisallow: /s/*/order/\nDisallow: /s/*/cart\nDisallow: /s/*/checkout\nAllow: /\n`));
 
 app.route("/", storefront);
 app.route("/", media);
@@ -30,7 +31,11 @@ app.route("/", admin);
 app.route("/", webhooks);
 app.route("/", publicPages);
 
-app.notFound((c) => c.json({ error: t.shopNotFound }, 404));
+app.notFound((c) =>
+  (c.req.header("accept") ?? "").includes("text/html")
+    ? c.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found</title><meta name="robots" content="noindex"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.6 system-ui,sans-serif;background:#F7F6F4;color:#14171F;text-align:center;padding:24px}h1{font-size:28px;margin:0 0 8px}a{display:inline-block;margin-top:14px;background:#1E3A6E;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none}</style></head><body><main><h1>Page not found</h1><p>This page does not exist or the shop link has changed.<br>यह पेज नहीं मिला। दुकान का लिंक दोबारा जाँचें।</p><a href="/pricing">Vedhin Digital</a></main></body></html>`, 404)
+    : c.json({ error: t.shopNotFound }, 404),
+);
 app.onError((err, c) => {
   console.error("unhandled", err.message);
   // Tell the founder on Telegram, at most once per 10 minutes, with no personal data.

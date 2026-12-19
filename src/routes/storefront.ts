@@ -7,15 +7,20 @@ import { sameOrigin } from "../middleware/security";
 import { t } from "../i18n/hinglish";
 import { newId } from "../lib/id";
 import { hmac, timingSafeEqual } from "../lib/auth";
-import { secretOf } from "../lib/secret";
+import { trackKey } from "../lib/order-key";
+import { saveOrder } from "../lib/orders";
+import { webChatReply } from "../lib/web-chat";
 import { rateLimit, clientIp } from "../lib/rate";
 import { email, whatsappText } from "../lib/notify";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
 import { safeUrl } from "../lib/html";
 import { langMw, tt } from "../middleware/lang";
-import { homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
+import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, sitemapXml, linksPage, notFoundPage, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
 
 export const storefront = new Hono<AppBindings>();
+
+/** The platform bot number, when the buyer assistant is switched on (BUYER_BOT=on). Otherwise buttons go to the seller. */
+const buyerBotNumber = (env: AppBindings["Bindings"]) => (env.BUYER_BOT === "on" && (env.WHATSAPP_BOT_NUMBER ?? "").replace(/\D/g, "").length >= 10 ? env.WHATSAPP_BOT_NUMBER! : null);
 
 storefront.use("/s/:slug/*", langMw, resolveShop);
 storefront.use("/s/:slug/api/*", sameOrigin);
@@ -115,9 +120,6 @@ const orderSchema = z.object({
   payment_method: z.enum(["upi_manual", "cod"]),
 });
 
-async function trackKey(env: AppBindings["Bindings"], shopId: string, number: number) {
-  return (await hmac(secretOf(env), `order:${shopId}:${number}`)).slice(0, 24);
-}
 
 export async function notifySeller(env: AppBindings["Bindings"], shop: { name: string; email: string | null; whatsapp: string | null; phone: string | null }, subject: string, text: string) {
   await email(env, shop.email, subject, text);
@@ -141,43 +143,9 @@ storefront.post("/s/:slug/api/orders", async (c) => {
   const { lines, subtotal } = await priceLines(c, shop.id, items);
   if (lines.some((l) => !l.available)) return c.json({ error: tt(c, "errUnavailable") }, 409);
 
-  // Reserve stock atomically per line; roll back on any failure.
-  const reserved: { id: string; qty: number }[] = [];
-  for (const l of lines) {
-    const r = (await c.env.DB.prepare("UPDATE products SET stock = stock - ? WHERE id = ? AND shop_id = ? AND stock >= ?").bind(l.qty, l.id, shop.id, l.qty).run()) as { meta?: { changes?: number } };
-    if ((r.meta?.changes ?? 0) < 1) {
-      for (const x of reserved) await c.env.DB.prepare("UPDATE products SET stock = stock + ? WHERE id = ? AND shop_id = ?").bind(x.qty, x.id, shop.id).run();
-      return c.json({ error: tt(c, "errStock") }, 409);
-    }
-    reserved.push({ id: l.id, qty: l.qty });
-  }
-
-  const orderId = newId();
-  const now = new Date().toISOString();
-  const status = "placed";
-  const payStatus = d.payment_method === "cod" ? "cod" : "pending";
-  let number = 0;
-  for (let attempt = 0; attempt < 4 && !number; attempt++) {
-    try {
-      // One atomic batch: order + items + event are saved together or not at all.
-      await c.env.DB.batch([
-        c.env.DB.prepare(
-          `INSERT INTO orders (id, shop_id, number, created_at, buyer_name, buyer_phone, address, pincode, city, subtotal, shipping, total, payment_method, payment_status, status)
-           VALUES (?,?,(SELECT COALESCE(MAX(number),0)+1 FROM orders WHERE shop_id = ?),?,?,?,?,?,?,?,0,?,?,?,?)`,
-        ).bind(orderId, shop.id, shop.id, now, d.name, d.phone, d.address, d.pincode, d.city, subtotal, subtotal, d.payment_method, payStatus, status),
-        ...lines.map((l) => c.env.DB.prepare("INSERT INTO order_items (id, order_id, shop_id, product_id, name, qty, price) VALUES (?,?,?,?,?,?,?)").bind(newId(), orderId, shop.id, l.id, l.name, l.qty, l.price)),
-        c.env.DB.prepare("INSERT INTO order_events (id, order_id, shop_id, at, type, detail) VALUES (?,?,?,?,?,?)").bind(newId(), orderId, shop.id, now, "placed", d.payment_method),
-      ]);
-      const row = await c.env.DB.prepare("SELECT number FROM orders WHERE id = ? AND shop_id = ?").bind(orderId, shop.id).first<{ number: number }>();
-      number = row?.number ?? 0;
-    } catch {
-      /* unique(shop_id, number) collision or transient error: the batch rolled back, retry */
-    }
-  }
-  if (!number) {
-    for (const x of reserved) await c.env.DB.prepare("UPDATE products SET stock = stock + ? WHERE id = ? AND shop_id = ?").bind(x.qty, x.id, shop.id).run();
-    return c.json({ error: tt(c, "errSomething") }, 500);
-  }
+  const saved = await saveOrder(c.env, shop.id, d, lines.map((l) => ({ id: l.id, name: l.name, qty: l.qty, price: l.price })), d.payment_method, "site");
+  if (!saved.ok) return c.json({ error: tt(c, saved.error === "stock" ? "errStock" : "errSomething") }, saved.error === "stock" ? 409 : 500);
+  const number = saved.number;
   await notifySeller(c.env, shop as never, `New order #${number}`, `${d.name}, ${d.city}. Total ₹${subtotal}. Payment: ${d.payment_method === "cod" ? "COD" : "UPI (waiting for UTR)"}. Open the portal to see it.`);
   const k = await trackKey(c.env, shop.id, number);
   return c.json({ ok: true, number, url: `/s/${shop.slug}/order/${number}?k=${k}` }, 201);
@@ -215,21 +183,49 @@ storefront.get("/s/:slug", async (c) => {
   const shop = c.var.shop;
   const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 100`).bind(shop.id).all<ProductRow>();
   await logView(c, shop.id, shop.status, "view", { page: "home" });
-  return c.html(homePage(shop, c.var.lang, results));
+  return c.html(homePage(shop, c.var.lang, results, buyerBotNumber(c.env), new URL(c.req.url).origin));
+});
+
+storefront.get("/s/:slug/links", async (c) => {
+  const shop = c.var.shop;
+  const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 24`).bind(shop.id).all<ProductRow>();
+  await logView(c, shop.id, shop.status, "view", { page: "links" });
+  return c.html(linksPage(shop, c.var.lang, results, buyerBotNumber(c.env)));
 });
 
 storefront.get("/s/:slug/p/:id", async (c) => {
   const shop = c.var.shop;
   const p = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.id = ? AND p.shop_id = ? AND p.active = 1`).bind(c.req.param("id"), shop.id).first<ProductRow>();
-  if (!p) return c.html(trackPage(shop, c.var.lang, tt(c, "errProductNotFound")), 404);
+  if (!p) return c.html(notFoundPage(shop, c.var.lang), 404);
   const { results: images } = await c.env.DB.prepare("SELECT url FROM product_images WHERE product_id = ? AND shop_id = ? ORDER BY sort").bind(p.id, shop.id).all<{ url: string }>();
   await logView(c, shop.id, shop.status, "view", { page: "product", id: p.id });
-  return c.html(productPage(shop, c.var.lang, p, images));
+  const { results: related } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 AND p.id != ? AND p.sold_out = 0 ORDER BY CASE WHEN p.category = ? THEN 0 ELSE 1 END, p.created_at DESC LIMIT 4`).bind(shop.id, p.id, p.category ?? "").all<ProductRow>();
+  return c.html(productPage(shop, c.var.lang, p, images, buyerBotNumber(c.env), new URL(c.req.url).origin, related));
 });
 
 storefront.get("/s/:slug/cart", (c) => c.html(cartPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/checkout", (c) => c.html(checkoutPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/privacy", (c) => c.html(privacyPage(c.var.shop, c.var.lang)));
+// Free chat box on the shop website (no Meta, no AI). Rate-limited per visitor.
+storefront.post("/s/:slug/api/chat", async (c) => {
+  const shop = c.var.shop;
+  if (!rateLimit(`chat:${clientIp(c.req.raw)}`, 40, 10 * 60_000)) return c.json({ error: tt(c, "errTooMany") }, 429);
+  const body = z.object({ text: z.string().trim().min(1).max(300), lang: z.string().max(5).optional() }).safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: tt(c, "errInvalid") }, 400);
+  const out = await webChatReply(c.env, shop, body.data.text, new URL(c.req.url).origin, body.data.lang);
+  // Kept for the seller's insight, with digits masked (phone numbers never stored here).
+  await c.env.DB.prepare("INSERT INTO chat_messages (id, shop_id, lead_id, at, direction, kind, body) VALUES (?,?,?,?,?,?,?)").bind(newId(), shop.id, null, new Date().toISOString(), "in", "web", body.data.text.replace(/\d{5,}/g, "…").slice(0, 300)).run();
+  return c.json({ replies: out.replies, lang: out.lang });
+});
+storefront.get("/s/:slug/about", (c) => c.html(aboutPage(c.var.shop, c.var.lang)));
+storefront.get("/s/:slug/contact", (c) => c.html(contactPage(c.var.shop, c.var.lang, buyerBotNumber(c.env))));
+storefront.get("/s/:slug/shipping", (c) => c.html(shippingPage(c.var.shop, c.var.lang)));
+storefront.get("/s/:slug/c/:cat", async (c) => {
+  const shop = c.var.shop;
+  const cat = decodeURIComponent(c.req.param("cat")).slice(0, 40);
+  const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 AND p.category = ? ORDER BY p.created_at DESC LIMIT 100`).bind(shop.id, cat).all<ProductRow>();
+  return c.html(categoryPage(shop, c.var.lang, cat, results));
+});
 storefront.get("/s/:slug/track", (c) => c.html(trackPage(c.var.shop, c.var.lang)));
 
 storefront.get("/s/:slug/track/go", async (c) => {
@@ -252,6 +248,14 @@ storefront.get("/s/:slug/order/:number", async (c) => {
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
   return c.html(orderPage(shop, c.var.lang, o, k));
+});
+
+// Sitemap for search engines (live shops only; preview shops are noindex).
+storefront.get("/s/:slug/sitemap.xml", async (c) => {
+  const shop = c.var.shop;
+  if (shop.status !== "live") return c.notFound();
+  const { results } = await c.env.DB.prepare("SELECT id, category FROM products WHERE shop_id = ? AND active = 1 ORDER BY created_at DESC LIMIT 1000").bind(shop.id).all<{ id: string; category: string | null }>();
+  return c.body(sitemapXml(shop, new URL(c.req.url).origin, results), 200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
 });
 
 storefront.get("/s/:slug/manifest.webmanifest", (c) => c.body(JSON.stringify(manifestFor(c.var.shop)), 200, { "content-type": "application/manifest+json" }));

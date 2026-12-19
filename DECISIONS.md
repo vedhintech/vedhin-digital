@@ -53,3 +53,9 @@
 - Gemini model `gemini-2.0-flash` was retired by Google (June 2026). Default is now `gemini-3.5-flash-lite`; override with the plain variable `GEMINI_MODEL` if Google retires it again.
 - If Gemini fails, the seller sees a friendly message and types the details.
 - Remaining Hinglish strings in the seller portal replaced with English (rule 9).
+
+## 2026-12-19: Launch on free tiers
+- Founder wants everything free until clients pay (target price about Rs 499 per site). Hosting stays on Cloudflare Workers: Vercel/GitHub Pages cannot run the order system and bots. Plan and paid-later list: `docs/11-LAUNCH-PLAN.md`.
+- Buyer assistant on the platform number, rules only (no AI cost). Shop is chosen by the `#slug` tag the shop button pre-fills, then remembered per buyer (`buyer_chats`). Off unless `BUYER_BOT=on`.
+- Buyer payment screenshots are stored as proof for the seller, not sent to AI (free AI tiers may keep data, rule 3).
+- First outreach can be sent by the founder by hand from his own WhatsApp with a personal message per shop (same daily cap, STOP line). No bulk or automatic sending to strangers.

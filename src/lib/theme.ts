@@ -145,27 +145,45 @@ export function logoSvg(logo: Theme["logo"], color: string, accent: string, heig
   return `<svg role="img" aria-label="${text}" height="${height}" viewBox="0 0 ${w} 48" xmlns="http://www.w3.org/2000/svg"><g transform="translate(${w / 2 - 16} 0) scale(.8)" fill="none" stroke="${accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></g><text x="${w / 2}" y="42" text-anchor="middle" font-family="inherit" font-size="17" font-weight="700" fill="${color}">${text}</text></svg>`;
 }
 
-/** Deterministic placeholder art for demo products, drawn in the shop's own palette (stands in for stock photos). */
+/**
+ * Deterministic placeholder art for demo products, drawn in the shop's own palette (stands in for real photos until
+ * the seller sends theirs). Jewellery gets a fine gold line drawing of the piece on a soft velvet backdrop; clothes get
+ * a garment silhouette on a fabric-toned backdrop. The motif is chosen from the product name.
+ */
+const JEWEL_ART: [RegExp, string][] = [
+  [/jhumk|earring|bali|drop|stud|chandbali/i, "M200 120v40M168 170h64l-12 70h-40zM200 240v24M176 270c0 22 48 22 48 0M170 300l-10 40m50-40 10 40m-30-40v48"],
+  [/necklace|haar|choker|set|mala|rani/i, "M110 150c10 110 170 110 180 0M128 196c24 52 120 52 144 0M200 262v26m-22-18 22 30 22-30M150 236l-8 14m108-14 8 14"],
+  [/bangle|kangan|kada|bracelet|chudi/i, "M200 150a80 80 0 100 160 80 80 0 000-160zm0 22a58 58 0 100 116 58 58 0 000-116zM200 150v-14m0 188v-14"],
+  [/ring|angoothi/i, "M200 200a56 56 0 100 112 56 56 0 000-112zm0 18a38 38 0 100 76 38 38 0 000-76zM176 200l24-40 24 40"],
+  [/tikka|tika|passa|matha/i, "M200 110v90M200 200l-30 36 30 44 30-44zM200 280v20m-14 6 14 22 14-22"],
+];
+const DRESS_ART: [RegExp, string][] = [
+  [/saree|sari/i, "M150 120h100l20 220H130zM150 120l90 220M175 170c40 10 70 40 85 80"],
+  [/lehenga|ghagra|skirt/i, "M165 120h70l-8 60h-54zM173 180l-63 160h180l-63-160M140 260h120"],
+  [/dupatta|stole|odhni/i, "M120 130c60 40 100 40 160 0v200c-60 40-100 40-160 0zM120 150h160M120 310h160"],
+];
+const DRESS_DEFAULT = "M170 110l-50 30 20 50 20-10v170h80V170l20 10 20-50-50-30c-6 18-54 18-60 0z";
+
+/** True when a product label names a jewellery piece the placeholder can draw. */
+export const isJewelLabel = (label: string) => JEWEL_ART.some(([re]) => re.test(label));
+
 export function placeholderSvg(seed: string, label: string, p: Palette): string {
   const h = hashStr(seed);
+  const jewel = JEWEL_ART.some(([re]) => re.test(label));
+  const art = jewel ? JEWEL_ART.find(([re]) => re.test(label))![1] : (DRESS_ART.find(([re]) => re.test(label))?.[1] ?? DRESS_DEFAULT);
   const tint = (hex: string, a: number) => {
     const n = parseInt(hex.slice(1), 16);
     const mix = (c: number) => Math.round(c * a + 255 * (1 - a));
     return `rgb(${mix((n >> 16) & 255)},${mix((n >> 8) & 255)},${mix(n & 255)})`;
   };
-  const bg = tint(h % 2 ? p.primary : p.accent, 0.16);
-  const dots: string[] = [];
-  const cols = 8, rows = 10;
-  const phase = h % 3;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x = 25 + c * 50 + (r % 2 ? 25 : 0) * (phase === 0 ? 1 : 0);
-      const y = 25 + r * 50;
-      const big = (c + r + phase) % 3 === 0;
-      dots.push(`<circle cx="${x}" cy="${y}" r="${big ? 7 : 3.5}" fill="${big ? p.primary : p.accent}" opacity="${big ? 0.22 : 0.3}"/>`);
-    }
-  }
-  const stripe = 200 + (h % 120);
-  const safe = label.replace(/[<>&"']/g, "").slice(0, 28);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice"><rect width="400" height="500" fill="${bg}"/>${dots.join("")}<g transform="rotate(-14 200 250)"><rect x="-60" y="${stripe}" width="520" height="22" fill="${p.primary}" opacity=".85"/><rect x="-60" y="${stripe + 28}" width="520" height="8" fill="${p.accent}"/></g><rect x="0" y="448" width="400" height="52" fill="${p.surface}" opacity=".88"/><text x="200" y="480" text-anchor="middle" font-family="sans-serif" font-size="19" fill="${p.text}">${safe}</text></svg>`;
+  const base = jewel ? p.primary : h % 2 ? p.primary : p.accent;
+  const a = 0.1 + (h % 5) * 0.025;
+  const id = `g${h % 997}`;
+  const stroke = jewel ? p.accent : p.primary;
+  // Soft vignette, a glow behind the piece, a dotted halo (jewellery) or fine weave lines (clothes), a thin inset frame
+  // and the line drawing at 1.45x. No text: the product name is shown on the card.
+  const deco = jewel
+    ? `<circle cx="200" cy="232" r="150" fill="${stroke}" fill-opacity=".07"/><circle cx="200" cy="232" r="172" fill="none" stroke="${stroke}" stroke-opacity=".45" stroke-width="2" stroke-linecap="round" stroke-dasharray="0 11"/>`
+    : `<g stroke="${stroke}" stroke-opacity=".06" stroke-width="2">${Array.from({ length: 12 }, (_, i) => `<path d="M${-100 + i * 50} 500l300-500"/>`).join("")}</g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${label.replace(/[<>&"']/g, "")}"><defs><radialGradient id="${id}" cx="50%" cy="42%" r="70%"><stop offset="0" stop-color="${tint(base, a * 0.45)}"/><stop offset="1" stop-color="${tint(base, a * 1.9)}"/></radialGradient></defs><rect width="400" height="500" fill="url(#${id})"/>${deco}<rect x="18" y="18" width="364" height="464" fill="none" stroke="${stroke}" stroke-opacity=".28"/><g transform="translate(200 236) scale(1.45) translate(-200 -225)" fill="none" stroke="${stroke}" stroke-width="${jewel ? 2.2 : 2.6}" stroke-linecap="round" stroke-linejoin="round" opacity=".9"><path d="${art}"/></g></svg>`;
 }
