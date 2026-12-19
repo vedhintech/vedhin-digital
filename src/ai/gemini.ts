@@ -52,4 +52,13 @@ export class GeminiProvider implements AiProvider {
     try { t = String((JSON.parse(out) as { text?: string }).text ?? "") || null; } catch { /* fall back to English */ }
     return { text: t, usage };
   }
+
+  /** The buyer's question is sent with digits removed (no phone or order numbers), plus the shop's public facts. */
+  async answerShop(question: string, facts: string, language: string) {
+    const q = question.replace(/\d/g, "#").slice(0, 300);
+    const { text: out, usage } = await this.call([{ text: `You are the chat assistant of a small Indian online shop. Answer the customer's question using ONLY the shop facts below. If the facts do not answer it, say the shop owner will help and suggest the "Talk to the seller" button. Never invent prices, products, discounts, delivery dates or policies. Reply in ${language}, in at most 50 words, friendly and plain. Respond only as JSON: {"text": "<reply>"}\n\nShop facts:\n${facts.slice(0, 2500)}\n\nCustomer: ${q}` }]);
+    let t: string | null = null;
+    try { t = String((JSON.parse(out) as { text?: string }).text ?? "").trim().slice(0, 600) || null; } catch { /* no answer */ }
+    return { text: t, usage };
+  }
 }

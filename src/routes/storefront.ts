@@ -214,7 +214,7 @@ storefront.post("/s/:slug/api/chat", async (c) => {
   const out = await webChatReply(c.env, shop, body.data.text, new URL(c.req.url).origin, body.data.lang);
   // Kept for the seller's insight, with digits masked (phone numbers never stored here).
   await c.env.DB.prepare("INSERT INTO chat_messages (id, shop_id, lead_id, at, direction, kind, body) VALUES (?,?,?,?,?,?,?)").bind(newId(), shop.id, null, new Date().toISOString(), "in", "web", body.data.text.replace(/\d{5,}/g, "…").slice(0, 300)).run();
-  return c.json({ replies: out.replies });
+  return c.json({ replies: out.replies, lang: out.lang });
 });
 storefront.get("/s/:slug/about", (c) => c.html(aboutPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/contact", (c) => c.html(contactPage(c.var.shop, c.var.lang, buyerBotNumber(c.env))));
