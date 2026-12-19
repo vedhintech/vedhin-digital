@@ -25,6 +25,9 @@ FOUNDER_EMAIL = "vedhin.technology@gmail.com"
 # Where sellers pay Vedhin Technology the setup (Rs 499) and support (Rs 99/month) fees. Change here any time.
 VEDHIN_UPI_ID = "bsrrawalwas1@ybl"
 VEDHIN_UPI_NAME = "Vedhin Technology"
+# Phone notifications for the founder app (Web Push). The matching private key is the Worker secret VAPID_PRIVATE_JWK.
+VAPID_PUBLIC_KEY = "BHdmG_huMXDRy-lYy9rTNoaMS9mgjWmF38_7ShsdPI4Nk8q7VXe0TV1gJUNjrPndrYmPaKtRX-r6a25HRgHZY-A"
+VAPID_SUBJECT = "mailto:vedhin.technology@gmail.com"
 
 # ---------------------------------------------------------------------------
 # Worker Previews (`npx wrangler preview`, used by Workers Builds for non-production branches / PRs).

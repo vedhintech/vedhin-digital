@@ -3,6 +3,7 @@ import type { AppBindings } from "./types";
 import { storefront, media } from "./routes/storefront";
 import { seller } from "./routes/seller";
 import { admin } from "./routes/admin";
+import { adminApp } from "./routes/admin-app";
 import { runScheduled } from "./cron";
 import type { Env } from "./types";
 import { webhooks } from "./routes/webhooks";
@@ -27,6 +28,7 @@ app.get("/robots.txt", (c) => c.text(`User-agent: *\nDisallow: /admin\nDisallow:
 app.route("/", storefront);
 app.route("/", media);
 app.route("/", seller);
+app.route("/", adminApp);
 app.route("/", admin);
 app.route("/", webhooks);
 app.route("/", publicPages);

@@ -30,6 +30,11 @@ export interface Env {
   VEDHIN_UPI_ID?: string;
   /** Name shown in the buyer's UPI app for VEDHIN_UPI_ID. */
   VEDHIN_UPI_NAME?: string;
+  /** Web Push to the founder's phone: public key (base64url, 65-byte P-256 point), private key as JWK JSON (secret). */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_JWK?: string;
+  /** Contact for the push services, e.g. mailto:vedhin.technology@gmail.com */
+  VAPID_SUBJECT?: string;
 }
 
 export interface Shop {

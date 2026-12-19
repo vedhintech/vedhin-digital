@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { founderPush } from "./webpush";
 
 /** Plain logs never carry full phone numbers or email addresses. */
 const maskPhones = (t: string) => t.replace(/\d{6,}/g, (m) => "…" + m.slice(-4));
@@ -6,6 +7,8 @@ const maskEmail = (e: string) => e.replace(/^(.).*(@.*)$/, "$1***$2");
 
 /** Founder alerts via Telegram. No-op (logged) when not configured. Never throws. */
 export async function telegram(env: Env, text: string): Promise<boolean> {
+  // Every founder alert also goes to the founder's phone app when notifications are on there.
+  await founderPush(env, { title: "Vedhin अलर्ट", body: text, url: "/admin", tag: "alert" });
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
     // The founder can get the same alerts by email instead (FOUNDER_EMAIL + Resend), when Telegram is not set up.
     if (env.FOUNDER_EMAIL && env.RESEND_API_KEY && env.MAIL_FROM) return email(env, env.FOUNDER_EMAIL, alertSubject(text), text);
