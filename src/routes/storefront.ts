@@ -14,7 +14,7 @@ import { email, whatsappText } from "../lib/notify";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
 import { safeUrl } from "../lib/html";
 import { langMw, tt } from "../middleware/lang";
-import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
+import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, sitemapXml, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
 
 export const storefront = new Hono<AppBindings>();
 
@@ -216,7 +216,7 @@ storefront.get("/s/:slug", async (c) => {
   const shop = c.var.shop;
   const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 100`).bind(shop.id).all<ProductRow>();
   await logView(c, shop.id, shop.status, "view", { page: "home" });
-  return c.html(homePage(shop, c.var.lang, results, buyerBotNumber(c.env)));
+  return c.html(homePage(shop, c.var.lang, results, buyerBotNumber(c.env), new URL(c.req.url).origin));
 });
 
 storefront.get("/s/:slug/p/:id", async (c) => {
@@ -225,7 +225,7 @@ storefront.get("/s/:slug/p/:id", async (c) => {
   if (!p) return c.html(trackPage(shop, c.var.lang, tt(c, "errProductNotFound")), 404);
   const { results: images } = await c.env.DB.prepare("SELECT url FROM product_images WHERE product_id = ? AND shop_id = ? ORDER BY sort").bind(p.id, shop.id).all<{ url: string }>();
   await logView(c, shop.id, shop.status, "view", { page: "product", id: p.id });
-  return c.html(productPage(shop, c.var.lang, p, images, buyerBotNumber(c.env)));
+  return c.html(productPage(shop, c.var.lang, p, images, buyerBotNumber(c.env), new URL(c.req.url).origin));
 });
 
 storefront.get("/s/:slug/cart", (c) => c.html(cartPage(c.var.shop, c.var.lang)));
@@ -273,6 +273,14 @@ storefront.get("/s/:slug/order/:number", async (c) => {
   c.header("Cache-Control", "no-store");
   c.header("Referrer-Policy", "no-referrer");
   return c.html(orderPage(shop, c.var.lang, o, k));
+});
+
+// Sitemap for search engines (live shops only; preview shops are noindex).
+storefront.get("/s/:slug/sitemap.xml", async (c) => {
+  const shop = c.var.shop;
+  if (shop.status !== "live") return c.notFound();
+  const { results } = await c.env.DB.prepare("SELECT id, category FROM products WHERE shop_id = ? AND active = 1 ORDER BY created_at DESC LIMIT 1000").bind(shop.id).all<{ id: string; category: string | null }>();
+  return c.body(sitemapXml(shop, new URL(c.req.url).origin, results), 200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
 });
 
 storefront.get("/s/:slug/manifest.webmanifest", (c) => c.body(JSON.stringify(manifestFor(c.var.shop)), 200, { "content-type": "application/manifest+json" }));
