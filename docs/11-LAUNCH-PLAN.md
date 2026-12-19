@@ -137,3 +137,12 @@ Start with 5-10 real Jodhpur jewellery shops instead of waiting for all template
 directory (names only) is in the project files as `vedhin-digital/jodhpur-jewellery-leads.csv`: import it in
 Admin > Leads > Import CSV, add each shop's phone after checking it, Build demo, then "Open in my WhatsApp".
 Each shop gets its own demo link, and the dashboard shows when it is opened. Nothing is sent automatically.
+
+## How it went live (Dec 19)
+- D1 migrations 0005-0009 applied to vedhin-db and vedhin-db-preview; a `d1_migrations` table now lists 0001-0009,
+  so `wrangler d1 migrations apply` only runs new files from now on.
+- PR #5 merged to `main`; Workers Builds deploys the Worker `vedhin-digital` from `main` as before.
+- Pages project `vedhin-app` (direct upload of `dist/`) answers app.vedhin.in. It has a service binding `APP` to the
+  Worker, so it forwards every request there: secrets, D1, R2 and cron live only on the Worker (src/pages-entry.ts).
+  Redeploy Pages only when src/pages-entry.ts changes; app changes need only the Worker deploy.
+- Hostinger vedhin.in: one new record, CNAME `app` -> `vedhin-app.pages.dev`. No other record changed.
