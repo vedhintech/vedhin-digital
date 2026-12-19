@@ -93,7 +93,7 @@ function normCategory(s: string): string {
   return "ladies_dress";
 }
 const catLabel = (c: string | null | undefined) => (c === "jewellery" ? "Jewellery" : c === "ladies_dress" ? "Ladies dress" : c ?? "");
-const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", whatsapp_followup: "Sent a WhatsApp follow-up", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", backup_download: "Downloaded a backup" };
+const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", whatsapp_followup: "Sent a WhatsApp follow-up", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", support_paid: "Recorded a support payment", backup_download: "Downloaded a backup" };
 
 // ---------- overview ----------
 admin.get("/admin", async (c) => {
@@ -114,14 +114,40 @@ admin.get("/admin", async (c) => {
   const { results: hot } = await db.prepare("SELECT id, business_name, phone, area, score FROM leads WHERE stage = 'hot' ORDER BY score DESC, created_at DESC LIMIT 5").all<{ id: string; business_name: string; phone: string | null; area: string | null; score: number }>();
   const { results: expiring } = await db.prepare("SELECT s.name, s.slug, s.expires_at, l.id lid FROM shops s LEFT JOIN leads l ON l.shop_id = s.id WHERE s.status = 'preview' AND s.expires_at IS NOT NULL AND s.expires_at < ? ORDER BY s.expires_at LIMIT 5").bind(new Date(now.getTime() + 7 * 86400_000).toISOString()).all<{ name: string; slug: string; expires_at: string; lid: string | null }>();
   const due = await followUpsDue(c.env, now);
+  const origin = new URL(c.req.url).origin;
+  const ist = new Date(now.getTime() + 5.5 * 3600_000);
+  const monthStart = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), 1) - 5.5 * 3600_000).toISOString();
+  const [moneyMonth, opens7] = await Promise.all([
+    one(c.env, "SELECT COALESCE(SUM(amount),0) n FROM payments WHERE at >= ?", monthStart),
+    one(c.env, "SELECT COUNT(*) n FROM preview_events WHERE type = 'view' AND at >= ?", new Date(now.getTime() - 7 * 86400_000).toISOString()),
+  ]);
+  // Leads who opened their demo in the last 3 days and have not paid: the people to call today.
+  const { results: opened } = await db.prepare(`SELECT l.id, l.business_name, l.phone, l.stage, l.shop_id FROM leads l WHERE l.shop_id IS NOT NULL AND l.stage NOT IN ('paid','lost')
+     AND EXISTS (SELECT 1 FROM preview_events e WHERE e.shop_id = l.shop_id AND e.type = 'view' AND e.at >= ?) LIMIT 30`).bind(new Date(now.getTime() - 3 * 86400_000).toISOString()).all<{ id: string; business_name: string; phone: string | null; stage: string; shop_id: string }>();
+  const act = await leadActivity(c.env, opened.map((l) => l.shop_id));
+  opened.sort((a, b) => (act[b.shop_id]?.lastOpen ?? "").localeCompare(act[a.shop_id]?.lastOpen ?? ""));
+  // Money not in yet: shops that are live or interested but not marked paid.
+  const { results: unpaid } = await db.prepare(`SELECT s.id, s.name, s.status, l.id lid, l.stage FROM shops s LEFT JOIN leads l ON l.shop_id = s.id WHERE s.paid_at IS NULL AND (s.status = 'live' OR l.stage IN ('hot','editing')) ORDER BY s.created_at DESC LIMIT 15`).all<{ id: string; name: string; status: string; lid: string | null; stage: string | null }>();
+  // Rs 99 support ending within 5 days or already ended.
+  const { results: renewals } = await db.prepare(`SELECT id, name, phone, whatsapp, support_until FROM shops WHERE plan = 'support' AND support_until IS NOT NULL AND support_until < ? ORDER BY support_until LIMIT 15`).bind(new Date(now.getTime() + 5 * 86400_000).toISOString()).all<{ id: string; name: string; phone: string | null; whatsapp: string | null; support_until: string }>();
+  const renewLink = (r: { name: string; phone: string | null; whatsapp: string | null; support_until: string }) =>
+    personalWaLink(r.whatsapp || r.phone || "", `Namaste, Vedhin Technology se. ${r.name} ka monthly support ${fmtDate(r.support_until)} ko ${Date.parse(r.support_until) < now.getTime() ? "khatam ho gaya" : "khatam ho raha hai"}. Rs ${PRICING.support} UPI se yahan bhar sakte hain: ${origin}/pricing#pay\nPayment ke baad screenshot bhej dijiye. Dhanyavaad!`);
+  const paidForm = (shopId: string, kind: "setup" | "support") => html`<form method="post" action="/admin/shops/${shopId}/paid" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="back" value="home"><input name="amount" inputmode="numeric" value="${kind === "support" ? PRICING.support : PRICING.setup}" aria-label="Amount received" style="width:72px;min-height:32px"><select name="method" aria-label="Paid by" style="min-height:32px"><option value="upi">UPI</option><option value="cash">Cash</option><option value="bank">Bank</option></select><button class="btn ok sm">Paid</button></form>`;
+  const actions = html`<div class="panel"><div class="panel-h"><h2>Today's actions</h2><span class="muted sm">Call or message these first</span></div>
+${opened.length || unpaid.length || renewals.length ? html`<ul class="list">
+${opened.slice(0, 10).map((l) => { const a = act[l.shop_id]!; return html`<li><div class="g"><b><a href="/admin/leads/${l.id}">${l.business_name}</a></b><span>Opened the demo ${a.opens} time${a.opens === 1 ? "" : "s"}, last ${fmt(a.lastOpen)}${a.chats ? `  |  ${a.chats} chat message${a.chats === 1 ? "" : "s"}` : ""}</span></div><div class="acts">${l.phone ? html`<a class="btn s sm" href="tel:${l.phone}">Call</a>` : ""}<form method="post" action="/admin/leads/${l.id}/${l.stage === "demo_sent" || l.stage === "editing" || l.stage === "stalled" ? "follow-up" : "send-personal"}" target="_blank"><button class="btn s sm">WhatsApp</button></form></div></li>`; })}
+${unpaid.map((u) => html`<li><div class="g"><b>${u.lid ? html`<a href="/admin/leads/${u.lid}">${u.name}</a>` : u.name}</b><span>Payment pending: setup Rs ${PRICING.setup}${u.status === "live" ? " (shop is live)" : ""}</span></div>${paidForm(u.id, "setup")}</li>`)}
+${renewals.map((r) => { const wa = renewLink(r); return html`<li><div class="g"><b>${r.name}</b><span>Support ${Date.parse(r.support_until) < now.getTime() ? "ended" : "ends"} ${fmtDate(r.support_until)}: Rs ${PRICING.support}</span></div><div class="acts">${wa ? html`<a class="btn s sm" href="${wa}" target="_blank" rel="noopener">Remind</a>` : ""}${paidForm(r.id, "support")}</div></li>`; })}
+</ul>` : html`<div class="empty" style="padding:22px">Nothing waiting. New demo opens, pending payments and support renewals show up here.</div>`}</div>`;
   const { results: recent } = await db.prepare("SELECT at, action, target FROM audit_log ORDER BY at DESC LIMIT 6").all<{ at: string; action: string; target: string }>();
   const cap = outreachCap(c.env);
   const revenue = paidShops * PRICING.setup + support * PRICING.support;
   const date = now.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
   const funnel = STAGES.filter((s) => cnt[s]).map((s) => html`<i style="flex:${cnt[s]};background:${STAGE_COLOR[s]}" title="${STAGE_LABEL[s]}: ${cnt[s]}"></i>`);
   const body = html`${pageHead("Overview", date, html`<a class="btn s" href="/admin/leads/import">${icon("upload", 16)}Import CSV</a><a class="btn" href="/admin/leads/new">${icon("plus", 16)}Add lead</a>`)}
-<div class="kpis">${kpi("Total leads", total, `${demos} with a demo website`)}${kpi("Hot leads", cnt.hot ?? 0, (cnt.hot ?? 0) ? "Call these first" : "Score 7 or more becomes hot", "hot")}${kpi("Live shops", live, `${paidShops} paid so far`)}${kpi("Monthly value", rupees(revenue), `${rupees(paidShops * PRICING.setup)} setup + ${rupees(support * PRICING.support)}/month`)}</div>
+<div class="kpis">${kpi("Money this month", rupees(moneyMonth), `${paidShops} paid shops, ${support} on support`)}${kpi("Payments pending", unpaid.length, unpaid.length ? `${rupees(unpaid.length * PRICING.setup)} to collect` : "Nothing pending", unpaid.length ? "hot" : "")}${kpi("Demo opens, 7 days", opens7, `${opened.length} lead${opened.length === 1 ? "" : "s"} opened in the last 3 days`)}${kpi("Hot leads", cnt.hot ?? 0, `${total} leads, ${demos} demos, ${live} live`)}</div>
 <div class="stack">
+${actions}
 <div class="panel"><div class="panel-h"><h2>Pipeline</h2><a class="sm" href="/admin/leads">View all leads</a></div><div class="panel-b">
 ${total ? html`<div class="funnel" role="img" aria-label="Leads by stage">${funnel}</div><div class="legend">${STAGES.map((s) => html`<a href="/admin/leads?stage=${s}"><i style="--c:${STAGE_COLOR[s]}"></i>${STAGE_LABEL[s]}<b>${cnt[s] ?? 0}</b></a>`)}</div>` : empty("No leads yet", "Add your first lead or import a CSV to start the pipeline.", html`<a class="btn" href="/admin/leads/new">${icon("plus", 16)}Add lead</a>`)}</div></div>
 <div class="cols">
@@ -138,7 +164,7 @@ ${hot.length ? html`<ul class="list">${hot.map((l) => html`<li><div class="g"><b
 });
 
 // ---------- leads ----------
-type LeadListRow = { id: string; business_name: string; phone: string; area: string; category: string; rating: number; reviews: number; stage: string; score: number };
+type LeadListRow = { id: string; business_name: string; phone: string; area: string; category: string; rating: number; reviews: number; stage: string; score: number; shop_id: string | null };
 admin.get("/admin/leads", async (c) => {
   const stage = (STAGES as readonly string[]).includes(c.req.query("stage") ?? "") ? c.req.query("stage")! : "";
   const q = (c.req.query("q") ?? "").trim().slice(0, 40);
@@ -149,14 +175,15 @@ admin.get("/admin/leads", async (c) => {
   const { results: counts } = await c.env.DB.prepare("SELECT stage, COUNT(*) n FROM leads GROUP BY stage").all<{ stage: string; n: number }>();
   const cnt = Object.fromEntries(counts.map((r) => [r.stage, r.n])) as Record<string, number>;
   const total = counts.reduce((a, r) => a + r.n, 0);
-  const { results } = await c.env.DB.prepare(`SELECT id, business_name, phone, area, category, rating, reviews, stage, score FROM leads ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY score DESC, created_at DESC LIMIT 200`).bind(...binds).all<LeadListRow>();
+  const { results } = await c.env.DB.prepare(`SELECT id, business_name, phone, area, category, rating, reviews, stage, score, shop_id FROM leads ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY score DESC, created_at DESC LIMIT 200`).bind(...binds).all<LeadListRow>();
+  const act = await leadActivity(c.env, results.map((r) => r.shop_id).filter((x): x is string => !!x));
   const qs = q ? `&q=${encodeURIComponent(q)}` : "";
   const tab = (key: string, label: string, n: number) => html`<a href="/admin/leads${key ? `?stage=${key}${qs}` : q ? `?q=${encodeURIComponent(q)}` : ""}" ${stage === key ? raw('aria-current="page"') : ""}>${label}<span>${n}</span></a>`;
   const body = html`${pageHead("Leads", `${total} in total`, html`<a class="btn s" href="/admin/leads/import">${icon("upload", 16)}Import CSV</a><a class="btn" href="/admin/leads/new">${icon("plus", 16)}Add lead</a>`)}
 <div class="ut" role="navigation" aria-label="Stage">${tab("", "All", total)}${STAGES.map((s) => tab(s, STAGE_LABEL[s]!, cnt[s] ?? 0))}</div>
 <form class="tool" method="get" action="/admin/leads">${stage ? html`<input type="hidden" name="stage" value="${stage}">` : ""}<div class="search">${icon("search", 16)}<input name="q" placeholder="Search by name, phone or area" value="${q}" aria-label="Search leads"></div><button class="btn s">Search</button>${q ? html`<a class="sm" href="/admin/leads${stage ? `?stage=${stage}` : ""}">Clear</a>` : ""}</form>
-<div class="panel" style="overflow-x:auto">${results.length ? html`<table class="tbl"><thead><tr><th>Business</th><th class="hide-s">Phone</th><th class="hide-s">Rating</th><th>Stage</th><th class="hide-s">Score</th><th class="hide-s"></th></tr></thead><tbody>
-${results.map((l) => html`<tr><td><a class="who" href="/admin/leads/${l.id}">${l.business_name}</a><div class="muted sm">${[l.area, catLabel(l.category)].filter(Boolean).join("  |  ")}</div></td><td class="hide-s">${l.phone ?? "-"}</td><td class="hide-s">${l.rating ? `${l.rating} (${l.reviews ?? 0})` : "-"}</td><td>${stageBadge(l.stage)}</td><td class="hide-s"><div class="score"><em>${l.score}</em><i style="width:${Math.min(60, l.score * 6)}px"></i></div></td><td class="r hide-s"><a href="/admin/leads/${l.id}" aria-label="Open ${l.business_name}">${icon("arrow", 16)}</a></td></tr>`)}</tbody></table>`
+<div class="panel" style="overflow-x:auto">${results.length ? html`<table class="tbl"><thead><tr><th>Business</th><th class="hide-s">Phone</th><th class="hide-s">Rating</th><th>Stage</th><th>Demo opens</th><th class="hide-s">Chats</th><th class="hide-s">Score</th><th class="hide-s"></th></tr></thead><tbody>
+${results.map((l) => html`<tr><td><a class="who" href="/admin/leads/${l.id}">${l.business_name}</a><div class="muted sm">${[l.area, catLabel(l.category)].filter(Boolean).join("  |  ")}</div></td><td class="hide-s">${l.phone ?? "-"}</td><td class="hide-s">${l.rating ? `${l.rating} (${l.reviews ?? 0})` : "-"}</td><td>${stageBadge(l.stage)}</td><td>${l.shop_id && act[l.shop_id]?.opens ? html`<b>${act[l.shop_id]!.opens}</b><div class="muted sm">${fmt(act[l.shop_id]!.lastOpen)}</div>` : html`<span class="muted">-</span>`}</td><td class="hide-s">${l.shop_id && act[l.shop_id]?.chats ? act[l.shop_id]!.chats : "-"}</td><td class="hide-s"><div class="score"><em>${l.score}</em><i style="width:${Math.min(60, l.score * 6)}px"></i></div></td><td class="r hide-s"><a href="/admin/leads/${l.id}" aria-label="Open ${l.business_name}">${icon("arrow", 16)}</a></td></tr>`)}</tbody></table>`
     : empty(q || stage ? "No leads match" : "No leads yet", q || stage ? "Try a different search or stage." : "Add a lead by hand or import a CSV from Google Maps.", q || stage ? "" : html`<a class="btn" href="/admin/leads/new">${icon("plus", 16)}Add lead</a>`)}</div>`;
   return c.html(page("Leads", "leads", body, fl(c)));
 });
@@ -243,7 +270,8 @@ admin.get("/admin/leads/:id", async (c) => {
   const shop = l.shop_id ? await c.env.DB.prepare("SELECT slug, status, expires_at FROM shops WHERE id = ?").bind(l.shop_id).first<{ slug: string; status: string; expires_at: string | null }>() : null;
   const { results: consents } = await c.env.DB.prepare("SELECT granted_at, channel, granted_by, note, revoked_at FROM consents WHERE lead_id = ? ORDER BY granted_at DESC").bind(l.id).all<{ granted_at: string; channel: string; granted_by: string; note: string | null; revoked_at: string | null }>();
   const { results: chats } = l.shop_id ? await c.env.DB.prepare("SELECT at, direction, body FROM chat_messages WHERE shop_id = ? ORDER BY at DESC LIMIT 15").bind(l.shop_id).all<{ at: string; direction: string; body: string }>() : { results: [] as { at: string; direction: string; body: string }[] };
-  const views = l.shop_id ? await one(c.env, "SELECT COUNT(*) n FROM preview_events WHERE shop_id = ? AND type = 'view'", l.shop_id) : 0;
+  const la = l.shop_id ? (await leadActivity(c.env, [l.shop_id]))[l.shop_id]! : { opens: 0, lastOpen: null, chats: 0, lastChat: null };
+  const views = la.opens;
   const hasConsent = consents.some((x) => !x.revoked_at);
   const botLink = botChatLink(c.env, "Hi");
   const body = html`${pageHead(l.business_name, [l.area, catLabel(l.category), l.city].filter(Boolean).join("  |  "), html`${stageBadge(l.stage)}<span class="badge" style="--c:#E0661A">Score ${l.score}</span>${l.phone ? html`<a class="btn s" href="tel:${l.phone}">Call ${l.phone}</a>` : ""}`)}
@@ -252,7 +280,7 @@ admin.get("/admin/leads/:id", async (c) => {
 <div class="panel"><div class="panel-h"><h2>Shop details</h2></div><div class="panel-b"><dl class="dl">
 <dt>Owner</dt><dd>${l.owner_name ?? "-"}</dd><dt>Phone</dt><dd>${l.phone ?? "-"}</dd><dt>Rating</dt><dd>${l.rating ? `${l.rating} (${l.reviews ?? 0} reviews)` : "-"}</dd><dt>Address</dt><dd>${l.address ?? "-"}</dd>
 <dt>Links</dt><dd>${l.maps_url ? html`<a href="${l.maps_url}" rel="noopener" target="_blank">Google Maps</a>` : ""}${l.maps_url && l.instagram_url ? "  |  " : ""}${l.instagram_url ? html`<a href="${l.instagram_url}" rel="noopener" target="_blank">Instagram</a>` : ""}${!l.maps_url && !l.instagram_url ? "-" : ""}</dd></dl></div></div>
-<div class="panel"><div class="panel-h"><h2>Demo website</h2>${shop ? statusBadge(shop.status) : ""}</div><div class="panel-b">${shop ? html`<label class="sm muted" for="plink" style="display:block;margin-bottom:6px">Preview link (the same link the seller gets)</label><input id="plink" readonly value="${origin}/s/${shop.slug}" onclick="this.select()" style="width:100%;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#FAFBFC;font:600 13px Inter,sans-serif"><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px"><a class="btn sm" href="/s/${shop.slug}" target="_blank" rel="noopener">${icon("external", 14)}Open preview</a><button type="button" class="btn s sm" onclick="var i=document.getElementById('plink');navigator.clipboard.writeText(i.value).then(function(){this.textContent='Copied'}.bind(this),function(){i.select()})">Copy link</button></div><p class="muted sm" style="margin:0">${views} preview view${views === 1 ? "" : "s"}${shop.expires_at ? ` | Ends ${fmtDate(shop.expires_at)}` : " | No expiry"}</p>` : html`<p class="muted" style="margin:0 0 14px">No demo website yet. Build one to share a live preview with this seller.</p><form method="post" action="/admin/leads/${l.id}/build-demo"><button class="btn">Build demo website</button></form>`}</div></div>
+<div class="panel"><div class="panel-h"><h2>Demo website</h2>${shop ? statusBadge(shop.status) : ""}</div><div class="panel-b">${shop ? html`<label class="sm muted" for="plink" style="display:block;margin-bottom:6px">Preview link (the same link the seller gets)</label><input id="plink" readonly value="${origin}/s/${shop.slug}" onclick="this.select()" style="width:100%;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#FAFBFC;font:600 13px Inter,sans-serif"><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 12px"><a class="btn sm" href="/s/${shop.slug}" target="_blank" rel="noopener">${icon("external", 14)}Open preview</a><button type="button" class="btn s sm" onclick="var i=document.getElementById('plink');navigator.clipboard.writeText(i.value).then(function(){this.textContent='Copied'}.bind(this),function(){i.select()})">Copy link</button></div><p class="muted sm" style="margin:0">${views} preview view${views === 1 ? "" : "s"}${la.lastOpen ? `, last ${fmt(la.lastOpen)}` : ""}${la.chats ? ` | ${la.chats} chat message${la.chats === 1 ? "" : "s"}` : ""}${shop.expires_at ? ` | Ends ${fmtDate(shop.expires_at)}` : " | No expiry"}</p>` : html`<p class="muted" style="margin:0 0 14px">No demo website yet. Build one to share a live preview with this seller.</p><form method="post" action="/admin/leads/${l.id}/build-demo"><button class="btn">Build demo website</button></form>`}</div></div>
 <div class="panel"><div class="panel-h"><h2>Seller chat</h2></div><div class="panel-b">${chats.length ? html`<div class="chat">${[...chats].reverse().map((m) => html`<div class="${m.direction === "in" ? "" : "out"}"><span class="muted sm">${fmt(m.at)} | ${m.direction === "in" ? "Seller" : "Bot"}</span><br>${m.body}</div>`)}</div>` : html`<p class="muted" style="margin:0">No messages yet.</p>`}</div></div>
 </div><div class="stack">
 <div class="panel"><div class="panel-h"><h2>1. Call permission</h2>${hasConsent ? html`<span class="badge" style="--c:#167C4A">Allowed</span>` : ""}</div><div class="panel-b"><form method="post" action="/admin/leads/${l.id}/consent"><div class="field"><label for="dec">Outcome of your call</label><select id="dec" name="decision"><option value="yes">Yes, WhatsApp is allowed</option><option value="no">No, not interested</option></select></div><div class="field"><label for="nt">What the seller said</label><input id="nt" name="note" maxlength="200"></div><button class="btn s">Save permission</button></form>
@@ -422,18 +450,42 @@ admin.post("/admin/shops/:id/extend", async (c) => {
 });
 admin.post("/admin/shops/:id/paid", async (c) => {
   const id = c.req.param("id");
-  // Record the money actually received (sales dashboard). Defaults to the setup price.
+  // Record the money actually received (sales dashboard). Setup makes the shop live; support adds 30 days of support.
   const f = await c.req.parseBody();
-  const amount = Math.round(Number(f.amount ?? PRICING.setup));
+  const kind = String(f.kind ?? "setup") === "support" ? "support" : "setup";
+  const amount = Math.round(Number(f.amount ?? (kind === "support" ? PRICING.support : PRICING.setup)));
   const method = ["upi", "cash", "bank", "gateway"].includes(String(f.method ?? "upi")) ? String(f.method ?? "upi") : "upi";
   const ref = String(f.ref ?? "").replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 40);
-  if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000) return c.redirect(go("/admin/shops", undefined, "Enter the amount received in rupees."));
-  if (amount > 0) await c.env.DB.prepare("INSERT INTO payments (id, shop_id, at, amount, kind, method, ref) VALUES (?,?,?,?,?,?,?)").bind(newId(), id, new Date().toISOString(), amount, "setup", method, ref || null).run();
+  const backTo = String(f.back ?? "") === "home" ? "/admin" : "/admin/shops";
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000) return c.redirect(go(backTo, undefined, "Enter the amount received in rupees."));
+  const shop = await c.env.DB.prepare("SELECT id, support_until FROM shops WHERE id = ?").bind(id).first<{ id: string; support_until: string | null }>();
+  if (!shop) return c.redirect(go(backTo, undefined, "Shop not found."));
+  if (amount > 0) await c.env.DB.prepare("INSERT INTO payments (id, shop_id, at, amount, kind, method, ref) VALUES (?,?,?,?,?,?,?)").bind(newId(), id, new Date().toISOString(), amount, kind, method, ref || null).run();
+  if (kind === "support") {
+    const from = Math.max(Date.now(), shop.support_until ? Date.parse(shop.support_until) : 0);
+    await c.env.DB.prepare("UPDATE shops SET plan = 'support', support_until = ? WHERE id = ?").bind(new Date(from + 30 * 86400_000).toISOString(), id).run();
+    await audit(c.env, "support_paid", id);
+    return c.redirect(go(backTo, "Support recorded for 30 more days."));
+  }
   await c.env.DB.prepare("UPDATE shops SET status = 'live', plan = CASE WHEN plan = 'none' THEN 'setup' ELSE plan END, expires_at = NULL, paid_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
   await c.env.DB.prepare("UPDATE leads SET stage = 'paid' WHERE shop_id = ?").bind(id).run();
   await audit(c.env, "shop_paid", id);
-  return c.redirect(go("/admin/shops", "Shop is live. Send the seller a login link from the lead page."));
+  return c.redirect(go(backTo, "Shop is live. Send the seller a login link from the lead page."));
 });
+
+/** How each lead is responding: demo opens (count, last), visitors, chat messages. One query per signal, not per lead. */
+async function leadActivity(env: AppBindings["Bindings"], shopIds: string[]) {
+  const out: Record<string, { opens: number; lastOpen: string | null; chats: number; lastChat: string | null }> = {};
+  if (!shopIds.length) return out;
+  const ids = shopIds.slice(0, 200);
+  const qs = ids.map(() => "?").join(",");
+  const { results: v } = await env.DB.prepare(`SELECT shop_id, COUNT(*) n, MAX(at) last FROM preview_events WHERE type = 'view' AND shop_id IN (${qs}) GROUP BY shop_id`).bind(...ids).all<{ shop_id: string; n: number; last: string }>();
+  const { results: ch } = await env.DB.prepare(`SELECT shop_id, COUNT(*) n, MAX(at) last FROM chat_messages WHERE direction = 'in' AND shop_id IN (${qs}) GROUP BY shop_id`).bind(...ids).all<{ shop_id: string; n: number; last: string }>();
+  for (const id of ids) out[id] = { opens: 0, lastOpen: null, chats: 0, lastChat: null };
+  for (const r of v) Object.assign(out[r.shop_id]!, { opens: r.n, lastOpen: r.last });
+  for (const r of ch) Object.assign(out[r.shop_id]!, { chats: r.n, lastChat: r.last });
+  return out;
+}
 
 // ---------- outreach, performance, bot usage, audit ----------
 admin.get("/admin/outreach", async (c) => {
