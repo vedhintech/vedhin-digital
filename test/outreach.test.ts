@@ -48,3 +48,27 @@ describe("open in my WhatsApp", () => {
     expect(decodeURIComponent(r.headers.get("location") ?? "")).toMatch(/Do not message/);
   });
 });
+
+describe("follow-ups", () => {
+  it("shows leads 2+ days after the demo, allows at most two follow-ups, then stops", async () => {
+    c = setup({ OUTREACH_CAP: "10" });
+    const ck2 = await login();
+    await post("/admin/leads", ck2, { business_name: "Heera Panna", phone: "9822222222", category: "jewellery" });
+    const id = leadId();
+    await post(`/admin/leads/${id}/build-demo`, ck2);
+    await post(`/admin/leads/${id}/send-personal`, ck2);
+    let home = await (await c.req("/admin", { headers: { cookie: ck2 } })).text();
+    expect(home).not.toContain(`/admin/leads/${id}/follow-up`);
+    // three days later
+    c.raw.prepare("UPDATE outreach_queue SET created_at = ? WHERE lead_id = ?").run(new Date(Date.now() - 3 * 86400_000).toISOString(), id);
+    home = await (await c.req("/admin", { headers: { cookie: ck2 } })).text();
+    expect(home).toContain(`/admin/leads/${id}/follow-up`);
+    let r = await post(`/admin/leads/${id}/follow-up`, ck2);
+    expect(decodeURIComponent(r.headers.get("location") ?? "")).toContain("Kya aapne Heera Panna");
+    r = await post(`/admin/leads/${id}/follow-up`, ck2);
+    expect(decodeURIComponent(r.headers.get("location") ?? "")).toContain("aakhri baar");
+    r = await post(`/admin/leads/${id}/follow-up`, ck2);
+    expect(decodeURIComponent(r.headers.get("location") ?? "")).toContain("Two follow-ups");
+    expect((c.raw.prepare("SELECT stage FROM leads WHERE id = ?").get(id) as { stage: string }).stage).toBe("stalled");
+  });
+});

@@ -35,6 +35,14 @@ export function personalMessage(l: OutreachLead, link: string, from = "Vedhin Te
   ].join("\n");
 }
 
+/** Follow-up after the first message, sent by hand: at most two, then the lead is left alone. */
+export function followUpMessage(l: OutreachLead, link: string, n: 1 | 2, price = 499): string {
+  const who = l.owner_name ? `${l.owner_name} ji` : `${l.business_name} team`;
+  if (n === 1)
+    return [`Namaste ${who}, Vedhin Technology se.`, `Kya aapne ${l.business_name} ki online dukaan ka demo dekha? Aapke grahak isme product dekh kar seedha WhatsApp/UPI se order kar sakte hain:`, link, `Pasand aaye to sirf Rs ${price} ek baar, pehla mahina support free. Koi badlav chahiye to bataiye.`, "Nahi chahiye to STOP likh dijiye."].join("\n");
+  return [`Namaste ${who}, aakhri baar yaad dila raha hoon: ${l.business_name} ki online dukaan ka demo abhi bhi taiyaar hai.`, link, "Haan ho to reply kar dijiye, main aaj hi live kar dunga. Iske baad main message nahi karunga."].join("\n");
+}
+
 /** wa.me link that opens the founder's own WhatsApp with the message ready to send. */
 export function personalWaLink(phone: string, text: string): string | null {
   const d = phone.replace(/\D/g, "");

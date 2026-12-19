@@ -8,7 +8,7 @@ import { signSession, verifySession, timingSafeEqual } from "../lib/auth";
 import { secretOf, isDeployed } from "../lib/secret";
 import { rateLimit, dbRateLimit, clientIp } from "../lib/rate";
 import { verifyTotp, newTotpSecret } from "../lib/totp";
-import { personalMessage, personalWaLink } from "../lib/outreach";
+import { personalMessage, personalWaLink, followUpMessage } from "../lib/outreach";
 import { PRICING } from "../i18n/hinglish";
 import { newId } from "../lib/id";
 import { parseCsv } from "../lib/csv";
@@ -93,7 +93,7 @@ function normCategory(s: string): string {
   return "ladies_dress";
 }
 const catLabel = (c: string | null | undefined) => (c === "jewellery" ? "Jewellery" : c === "ladies_dress" ? "Ladies dress" : c ?? "");
-const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", backup_download: "Downloaded a backup" };
+const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", whatsapp_followup: "Sent a WhatsApp follow-up", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", backup_download: "Downloaded a backup" };
 
 // ---------- overview ----------
 admin.get("/admin", async (c) => {
@@ -108,11 +108,12 @@ admin.get("/admin", async (c) => {
     one(c.env, "SELECT COUNT(*) n FROM shops WHERE paid_at IS NOT NULL"),
     one(c.env, "SELECT COUNT(*) n FROM shops WHERE plan = 'support'"),
     one(c.env, "SELECT COUNT(*) n FROM shops"),
-    one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual')", dayStart),
+    one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual','followup')", dayStart),
     one(c.env, "SELECT COUNT(*) n FROM orders WHERE created_at >= ?", new Date(now.getTime() - 7 * 86400_000).toISOString()),
   ]);
   const { results: hot } = await db.prepare("SELECT id, business_name, phone, area, score FROM leads WHERE stage = 'hot' ORDER BY score DESC, created_at DESC LIMIT 5").all<{ id: string; business_name: string; phone: string | null; area: string | null; score: number }>();
   const { results: expiring } = await db.prepare("SELECT s.name, s.slug, s.expires_at, l.id lid FROM shops s LEFT JOIN leads l ON l.shop_id = s.id WHERE s.status = 'preview' AND s.expires_at IS NOT NULL AND s.expires_at < ? ORDER BY s.expires_at LIMIT 5").bind(new Date(now.getTime() + 7 * 86400_000).toISOString()).all<{ name: string; slug: string; expires_at: string; lid: string | null }>();
+  const due = await followUpsDue(c.env, now);
   const { results: recent } = await db.prepare("SELECT at, action, target FROM audit_log ORDER BY at DESC LIMIT 6").all<{ at: string; action: string; target: string }>();
   const cap = outreachCap(c.env);
   const revenue = paidShops * PRICING.setup + support * PRICING.support;
@@ -130,6 +131,7 @@ ${hot.length ? html`<ul class="list">${hot.map((l) => html`<li><div class="g"><b
 <div class="panel"><div class="panel-h"><h2>Today's outreach</h2><a class="sm" href="/admin/outreach">Details</a></div><div class="panel-b"><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:26px;font-weight:650">${sentToday}<span class="muted" style="font-size:15px;font-weight:500"> / ${cap}</span></span><span class="muted sm">WhatsApp messages</span></div><div class="prog"><i style="width:${Math.min(100, Math.round((sentToday / cap) * 100))}%"></i></div><p class="hint">Resets at midnight IST. ${orders7} order${orders7 === 1 ? "" : "s"} across all shops in the last 7 days.</p></div></div>
 <div class="panel"><div class="panel-h"><h2>Previews ending soon</h2></div>${expiring.length ? html`<ul class="list">${expiring.map((s) => html`<li><div class="g"><b>${s.name}</b><span>Ends ${fmtDate(s.expires_at)}</span></div>${s.lid ? html`<a class="btn s sm" href="/admin/leads/${s.lid}">Open</a>` : ""}</li>`)}</ul>` : html`<div class="empty" style="padding:22px">Nothing expires in the next 7 days.</div>`}</div>
 </div></div>
+<div class="panel"><div class="panel-h"><h2>Follow-ups due</h2><span class="muted sm">Demo sent 2+ days ago, no reply yet</span></div>${due.length ? html`<ul class="list">${due.map((l) => html`<li><div class="g"><b><a href="/admin/leads/${l.id}">${l.business_name}</a></b><span>${l.fu ? "2nd and last follow-up" : "1st follow-up"}  |  last message ${fmtDate(l.last)}</span></div><form method="post" action="/admin/leads/${l.id}/follow-up" target="_blank"><button class="btn s sm">Open in WhatsApp</button></form></li>`)}</ul>` : html`<div class="empty" style="padding:22px">No follow-ups due today.</div>`}</div>
 <div class="panel"><div class="panel-h"><h2>Recent activity</h2><a class="sm" href="/admin/audit">Audit log</a></div>${recent.length ? html`<ul class="list">${recent.map((r) => html`<li><div class="g"><b>${ACTION_LABEL[r.action] ?? r.action}</b></div><span class="muted sm">${fmt(r.at)}</span></li>`)}</ul>` : html`<div class="empty" style="padding:22px">Actions you take will show up here.</div>`}</div>
 </div>`;
   return c.html(page("Overview", "overview", body, fl(c)));
@@ -308,7 +310,7 @@ admin.post("/admin/leads/:id/send-whatsapp", async (c) => {
   const consent = await c.env.DB.prepare("SELECT id FROM consents WHERE lead_id = ? AND revoked_at IS NULL").bind(l.id).first();
   if (!consent) return back(undefined, "No permission record. Call the lead and get permission first.");
   if (!l.shop_id) return back(undefined, "Build the demo website first.");
-  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual')", istDayStartIso());
+  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual','followup')", istDayStartIso());
   const cap = outreachCap(c.env);
   if (sent >= cap) return back(undefined, `Today's limit (${cap}) is reached. Send tomorrow.`);
   const shop = await c.env.DB.prepare("SELECT slug, name FROM shops WHERE id = ?").bind(l.shop_id).first<{ slug: string; name: string }>();
@@ -329,7 +331,7 @@ admin.post("/admin/leads/:id/send-personal", async (c) => {
   if (!l || !l.phone) return back(undefined, "No phone number.");
   if (l.stage === "lost") return back(undefined, "This lead said no or asked us to stop. Do not message again.");
   if (!l.shop_id) return back(undefined, "Build the demo website first.");
-  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual')", istDayStartIso());
+  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual','followup')", istDayStartIso());
   const cap = outreachCap(c.env);
   if (sent >= cap) return back(undefined, `Today's limit (${cap}) is reached. Send tomorrow, so your number stays safe.`);
   const shop = await c.env.DB.prepare("SELECT slug FROM shops WHERE id = ?").bind(l.shop_id).first<{ slug: string }>();
@@ -340,6 +342,37 @@ admin.post("/admin/leads/:id/send-personal", async (c) => {
   await c.env.DB.prepare("INSERT INTO outreach_queue (id, lead_id, status, created_at, sent_at) VALUES (?,?,?,?,?)").bind(newId(), l.id, "manual", new Date().toISOString(), new Date().toISOString()).run();
   await c.env.DB.prepare("UPDATE leads SET stage = 'demo_sent' WHERE id = ? AND stage IN ('new','called','permission')").bind(l.id).run();
   await audit(c.env, "whatsapp_outreach", l.id, { manual: true });
+  return c.redirect(wa);
+});
+
+/** Leads whose demo went out 2+ days ago (or 3+ days after the 1st follow-up) and who have had fewer than 2 follow-ups. */
+async function followUpsDue(env: AppBindings["Bindings"], now = new Date()) {
+  const { results } = await env.DB.prepare(
+    `SELECT l.id, l.business_name, MAX(q.created_at) last, SUM(CASE WHEN q.status = 'followup' THEN 1 ELSE 0 END) fu
+     FROM leads l JOIN outreach_queue q ON q.lead_id = l.id
+     WHERE l.stage IN ('demo_sent','editing','stalled') AND l.phone IS NOT NULL AND l.shop_id IS NOT NULL AND q.status IN ('manual','sent','followup')
+     GROUP BY l.id HAVING fu < 2 AND last < CASE WHEN fu = 0 THEN ? ELSE ? END ORDER BY last LIMIT 15`,
+  ).bind(new Date(now.getTime() - 2 * 86400_000).toISOString(), new Date(now.getTime() - 3 * 86400_000).toISOString()).all<{ id: string; business_name: string; last: string; fu: number }>();
+  return results;
+}
+
+admin.post("/admin/leads/:id/follow-up", async (c) => {
+  const l = await getLead(c.env, c.req.param("id"));
+  const back = (m?: string, e?: string) => c.redirect(go(`/admin/leads/${c.req.param("id")}`, m, e));
+  if (!l || !l.phone || !l.shop_id) return back(undefined, "No phone number or demo for this lead.");
+  if (l.stage === "lost" || l.stage === "paid") return back(undefined, "This lead does not need a follow-up.");
+  const fu = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE lead_id = ? AND status = 'followup'", l.id);
+  if (fu >= 2) return back(undefined, "Two follow-ups already went out. Leave this lead for now.");
+  const sent = await one(c.env, "SELECT COUNT(*) n FROM outreach_queue WHERE created_at >= ? AND status IN ('sent','queued_stub','manual','followup')", istDayStartIso());
+  const cap = outreachCap(c.env);
+  if (sent >= cap) return back(undefined, `Today's limit (${cap}) is reached. Send tomorrow, so your number stays safe.`);
+  const shop = await c.env.DB.prepare("SELECT slug FROM shops WHERE id = ?").bind(l.shop_id).first<{ slug: string }>();
+  if (!shop) return back(undefined, "Shop not found.");
+  const wa = personalWaLink(l.phone, followUpMessage({ ...l, phone: l.phone }, `${new URL(c.req.url).origin}/s/${shop.slug}`, fu === 0 ? 1 : 2, PRICING.setup));
+  if (!wa) return back(undefined, "The phone number does not look like an Indian mobile number.");
+  await c.env.DB.prepare("INSERT INTO outreach_queue (id, lead_id, status, created_at, sent_at) VALUES (?,?,?,?,?)").bind(newId(), l.id, "followup", new Date().toISOString(), new Date().toISOString()).run();
+  if (fu === 1) await c.env.DB.prepare("UPDATE leads SET stage = 'stalled' WHERE id = ? AND stage IN ('demo_sent','editing')").bind(l.id).run();
+  await audit(c.env, "whatsapp_followup", l.id, { n: fu + 1 });
   return c.redirect(wa);
 });
 
