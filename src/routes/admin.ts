@@ -13,6 +13,7 @@ import { PRICING } from "../i18n/hinglish";
 import { newId } from "../lib/id";
 import { parseCsv } from "../lib/csv";
 import { buildDemoShop, type LeadRow } from "../lib/demo";
+import { founderPush, allowedEndpoint } from "../lib/webpush";
 import { createLoginToken, ensureSeller } from "../lib/seller";
 import { whatsappTemplate } from "../lib/notify";
 import { html, esc, raw, rupees, Raw } from "../lib/html";
@@ -93,7 +94,7 @@ function normCategory(s: string): string {
   return "ladies_dress";
 }
 const catLabel = (c: string | null | undefined) => (c === "jewellery" ? "Jewellery" : c === "ladies_dress" ? "Ladies dress" : c ?? "");
-const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", whatsapp_followup: "Sent a WhatsApp follow-up", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", support_paid: "Recorded a support payment", backup_download: "Downloaded a backup" };
+const ACTION_LABEL: Record<string, string> = { lead_add: "Added a lead", lead_import: "Imported leads", lead_stage: "Changed lead stage", demo_built: "Built a demo website", consent: "Recorded call permission", whatsapp_outreach: "Sent WhatsApp preview link", whatsapp_followup: "Sent a WhatsApp follow-up", login_link: "Created a seller login link", shop_update: "Updated a shop", shop_extend: "Extended a preview", shop_paid: "Marked a shop as paid", support_paid: "Recorded a support payment", backup_download: "Downloaded a backup", push_on: "Turned on phone notifications" };
 
 // ---------- overview ----------
 admin.get("/admin", async (c) => {
@@ -556,4 +557,83 @@ admin.get("/admin/backup.json", async (c) => {
   await audit(c.env, "backup_download", "json");
   const day = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   return new Response(JSON.stringify(out), { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="vedhin-backup-${day}.json"`, "cache-control": "no-store" } });
+});
+
+// ---------- orders across all shops ----------
+const PAY_LABEL: Record<string, string> = { pending: "Payment pending", proof_uploaded: "UTR sent, check bank", confirmed: "Paid", rejected: "Payment rejected", cod: "Cash on delivery" };
+admin.get("/admin/orders", async (c) => {
+  const only = c.req.query("f") === "action";
+  const { results } = await c.env.DB.prepare(
+    `SELECT o.number, o.created_at, o.buyer_name, o.city, o.total, o.payment_method, o.payment_status, o.status, s.name AS shop, s.slug
+     FROM orders o JOIN shops s ON s.id = o.shop_id ${only ? "WHERE o.payment_status = 'proof_uploaded' OR o.status = 'placed'" : ""}
+     ORDER BY o.created_at DESC LIMIT 100`,
+  ).all<{ number: number; created_at: string; buyer_name: string; city: string | null; total: number; payment_method: string; payment_status: string; status: string; shop: string; slug: string }>();
+  const today = istDayStartIso();
+  const [todayN, todayAmt, waiting] = await Promise.all([
+    one(c.env, "SELECT COUNT(*) n FROM orders WHERE created_at >= ?", today),
+    one(c.env, "SELECT COALESCE(SUM(total),0) n FROM orders WHERE created_at >= ?", today),
+    one(c.env, "SELECT COUNT(*) n FROM orders WHERE payment_status = 'proof_uploaded' OR status = 'placed'"),
+  ]);
+  const tabs = html`<div class="acts" style="margin-bottom:14px"><a class="btn ${only ? "s" : ""} sm" href="/admin/orders">All</a><a class="btn ${only ? "" : "s"} sm" href="/admin/orders?f=action">Needs the shop (${waiting})</a></div>`;
+  const body = html`${pageHead("Orders", "All shops, newest first")}
+<div class="kpis">${kpi("Orders today", todayN)}${kpi("Value today", rupees(todayAmt))}${kpi("Waiting on a shop", waiting, "New, or UTR to check", waiting ? "hot" : "")}</div>
+${tabs}<div class="panel">${results.length ? html`<ul class="list">${results.map((o) => html`<li><div class="g"><b>#${o.number} · ${o.shop}</b><span>${(o.buyer_name || "").split(/\s+/)[0]}${o.city ? `, ${o.city}` : ""}  |  ${rupees(o.total)}  |  ${o.payment_method === "cod" ? PAY_LABEL.cod : PAY_LABEL[o.payment_status] ?? o.payment_status}  |  ${o.status}  |  ${fmt(o.created_at)}</span></div><a class="btn s sm" href="/s/${o.slug}" target="_blank" rel="noopener">${icon("external", 14)}Shop</a></li>`)}</ul>` : empty(only ? "Nothing waiting" : "No orders yet", only ? "Every order has been seen by its shop." : "Orders from every shop show up here.")}</div>`;
+  return c.html(page("Orders", "orders", body, fl(c)));
+});
+
+// ---------- phone app + notifications ----------
+admin.get("/admin/app", async (c) => {
+  const devices = await one(c.env, "SELECT COUNT(*) n FROM push_subs");
+  const key = c.env.VAPID_PUBLIC_KEY ?? "";
+  const body = html`${pageHead("Phone app", "Use this panel like an app on your phone")}
+<div class="cols even">
+<div class="panel"><div class="panel-h"><h2>iPhone पर ऐप जोड़ें</h2></div><div class="panel-b">
+<ol style="margin:0;padding-left:20px;line-height:1.9"><li>Safari में <b>app.vedhin.in/admin</b> खोलें और लॉग इन करें।</li><li>नीचे <b>Share</b> बटन दबाएँ, फिर <b>Add to Home Screen</b> और <b>Add</b>।</li><li>होम स्क्रीन पर <b>Vedhin</b> आइकन से ऐप खोलें और नीचे <b>नोटिफ़िकेशन चालू करें</b> दबाएँ।</li></ol>
+<p class="hint">Android: Chrome में यही पेज खोलें, ऊपर ⋮ मेनू में <b>Install app</b> या <b>Add to Home screen</b> दबाएँ।</p>
+<p id="inst" class="muted sm" style="margin:10px 0 0"></p></div></div>
+<div class="panel"><div class="panel-h"><h2>नोटिफ़िकेशन</h2><span class="muted sm">${devices} device${devices === 1 ? "" : "s"}</span></div><div class="panel-b">
+<p class="muted" style="margin:0 0 12px">नया ऑर्डर, ग्राहक का UTR, कोई दुकान आपका डेमो खोले, और ज़रूरी अलर्ट सीधे फ़ोन पर आएँगे।</p>
+${key ? html`<div class="acts"><button type="button" class="btn" id="pon">नोटिफ़िकेशन चालू करें</button><form method="post" action="/admin/push/test"><button class="btn s">टेस्ट नोटिफ़िकेशन</button></form><button type="button" class="btn s" id="poff">इस फ़ोन पर बंद करें</button></div><p id="pmsg" class="hint" role="status"></p>` : html`<p class="hint">Notifications are not set up on the server yet.</p>`}
+</div></div></div>
+<div class="panel"><div class="panel-b"><form method="post" action="/admin/logout"><button class="btn s">${icon("logout", 16)}Log out</button></form></div></div>
+${raw(`<script>(function(){var K=${JSON.stringify(key)};var m=document.getElementById('pmsg');var inst=document.getElementById('inst');
+var sa=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;var ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+if(inst)inst.textContent=sa?'यह पेज ऐप की तरह खुला है।':'अभी यह ब्राउज़र में खुला है।';
+function say(t){if(m)m.textContent=t}
+function k(s){var p='='.repeat((4-s.length%4)%4);var b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));var a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
+function post(u,d){return fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)}).then(function(r){if(!r.ok)throw new Error('server');return r.json()})}
+var on=document.getElementById('pon');if(on)on.onclick=function(){
+if(ios&&!sa){say('पहले ऊपर के 3 स्टेप से ऐप होम स्क्रीन पर जोड़ें, फिर ऐप खोलकर यह बटन दबाएँ।');return}
+if(!('serviceWorker' in navigator)||!('PushManager' in window)){say('इस फ़ोन या ब्राउज़र में नोटिफ़िकेशन नहीं चलते। iPhone पर iOS 16.4 या नया चाहिए।');return}
+on.disabled=true;say('चालू कर रहे हैं...');
+Notification.requestPermission().then(function(p){if(p!=='granted')throw new Error('denied');return navigator.serviceWorker.register('/admin-sw.js',{scope:'/admin'})}).then(function(){return navigator.serviceWorker.ready})
+.then(function(r){return r.pushManager.getSubscription().then(function(s){return s||r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k(K)})})})
+.then(function(s){return post('/admin/push/subscribe',s.toJSON())}).then(function(){say('चालू हो गया। अब टेस्ट नोटिफ़िकेशन दबाकर देखें।');setTimeout(function(){location.reload()},1500)})
+.catch(function(e){on.disabled=false;say(e&&e.message==='denied'?'नोटिफ़िकेशन की इजाज़त नहीं मिली। iPhone Settings में Vedhin > Notifications चालू करें।':'चालू नहीं हो पाया, थोड़ी देर बाद फिर कोशिश करें।')})};
+var off=document.getElementById('poff');if(off)off.onclick=function(){if(!('serviceWorker' in navigator))return;navigator.serviceWorker.getRegistration('/admin').then(function(r){return r&&r.pushManager.getSubscription()}).then(function(s){if(!s){say('इस फ़ोन पर पहले से बंद है।');return}return post('/admin/push/unsubscribe',{endpoint:s.endpoint}).then(function(){return s.unsubscribe()}).then(function(){say('इस फ़ोन पर बंद हो गया।');setTimeout(function(){location.reload()},1200)})}).catch(function(){say('बंद नहीं हो पाया।')})};
+})();</script>`)}`;
+  return c.html(page("Phone app", "app", body, fl(c)));
+});
+
+const pushSubSchema = z.object({
+  endpoint: z.string().url().max(800).refine(allowedEndpoint),
+  keys: z.object({ p256dh: z.string().regex(/^[A-Za-z0-9_-]{80,100}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{16,32}$/) }),
+});
+admin.post("/admin/push/subscribe", async (c) => {
+  const p = pushSubSchema.safeParse(await c.req.json().catch(() => null));
+  if (!p.success) return c.json({ error: "invalid subscription" }, 400);
+  if ((await one(c.env, "SELECT COUNT(*) n FROM push_subs WHERE endpoint != ?", p.data.endpoint)) >= 10) return c.json({ error: "too many devices" }, 409);
+  await c.env.DB.prepare("INSERT INTO push_subs (endpoint, p256dh, auth, created_at, ua) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth")
+    .bind(p.data.endpoint, p.data.keys.p256dh, p.data.keys.auth, new Date().toISOString(), (c.req.header("user-agent") ?? "").slice(0, 160)).run();
+  await audit(c.env, "push_on", "device");
+  return c.json({ ok: true });
+});
+admin.post("/admin/push/unsubscribe", async (c) => {
+  const b = (await c.req.json().catch(() => null)) as { endpoint?: unknown } | null;
+  if (typeof b?.endpoint === "string") await c.env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(b.endpoint).run();
+  return c.json({ ok: true });
+});
+admin.post("/admin/push/test", async (c) => {
+  const n = await founderPush(c.env, { title: "Vedhin", body: "नोटिफ़िकेशन चालू हैं। नया ऑर्डर या डेमो खुलने पर यहीं बताएँगे।", url: "/admin", tag: "test" });
+  return c.redirect(go("/admin/app", n ? `Test sent to ${n} device${n === 1 ? "" : "s"}.` : undefined, n ? undefined : "No device got it. Turn on notifications first."));
 });

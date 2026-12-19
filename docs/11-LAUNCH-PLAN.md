@@ -146,3 +146,12 @@ Each shop gets its own demo link, and the dashboard shows when it is opened. Not
   Worker, so it forwards every request there: secrets, D1, R2 and cron live only on the Worker (src/pages-entry.ts).
   Redeploy Pages only when src/pages-entry.ts changes; app changes need only the Worker deploy.
 - Hostinger vedhin.in: one new record, CNAME `app` -> `vedhin-app.pages.dev`. No other record changed.
+
+## Founder phone app (Dec 19)
+- The admin panel is an installable app (PWA): /admin-app.webmanifest, /admin-sw.js (scope /admin), icons under
+  /admin-app/. iPhone: Safari > app.vedhin.in/admin > Share > Add to Home Screen; then Phone app > turn on notifications
+  (iOS 16.4+). Android: Chrome menu > Install app.
+- Web Push (free, no service account): new order, UTR received, a seller opening their demo (once per shop per 30
+  minutes, not the founder's own visits) and every founder alert. Keys: var VAPID_PUBLIC_KEY, secret VAPID_PRIVATE_JWK.
+  Devices are in push_subs (migration 0010, applied on vedhin-db and vedhin-db-preview).
+- New pages: /admin/orders (all shops; "Needs the shop" filter) and /admin/app (install steps, notifications, log out).

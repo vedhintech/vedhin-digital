@@ -12,6 +12,8 @@ import { saveOrder } from "../lib/orders";
 import { webChatReply } from "../lib/web-chat";
 import { rateLimit, clientIp } from "../lib/rate";
 import { email, whatsappText } from "../lib/notify";
+import { pushLater } from "../lib/webpush";
+import { dbRateLimit } from "../lib/rate";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
 import { safeUrl } from "../lib/html";
 import { langMw, tt } from "../middleware/lang";
@@ -29,7 +31,7 @@ const PRODUCT_COLS =
   "p.id, p.name, p.description, p.category, p.price, p.mrp, p.stock, p.sold_out, p.attributes_json, (SELECT url FROM product_images WHERE product_id = p.id AND shop_id = p.shop_id ORDER BY sort LIMIT 1) AS image";
 
 const lastView = new Map<string, number>();
-async function logView(c: { env: AppBindings["Bindings"]; req: { raw: Request } }, shopId: string, status: string, type: string, meta: object) {
+async function logView(c: { env: AppBindings["Bindings"]; req: { raw: Request } }, shopId: string, status: string, type: string, meta: object, shopName?: string) {
   if (status !== "preview") return;
   // One analytics write per visitor and page per 5 minutes: crawlers cannot burn the DB write budget or fake "hot" scores.
   const k = `${clientIp(c.req.raw)}|${shopId}|${JSON.stringify(meta)}`;
@@ -41,6 +43,11 @@ async function logView(c: { env: AppBindings["Bindings"]; req: { raw: Request } 
     await c.env.DB.prepare("INSERT INTO preview_events (id, shop_id, at, type, meta_json) VALUES (?,?,?,?,?)")
       .bind(newId(), shopId, new Date().toISOString(), type, JSON.stringify(meta))
       .run();
+    // Tell the founder's phone that a seller opened their demo (once per shop per 30 minutes; not for the founder's own visits).
+    const own = /(^|;\s*)vd_admin=/.test(c.req.raw.headers.get("cookie") ?? "");
+    if (shopName && !own && (await dbRateLimit(c.env.DB, `push-open:${shopId}`, 1, 30 * 60_000))) {
+      pushLater(c as never, { title: "डेमो खुला", body: `${shopName} ने अपना डेमो खोला। अभी कॉल या WhatsApp करने का अच्छा समय है।`, url: "/admin", tag: `open-${shopId}` });
+    }
   } catch {
     /* analytics must never break the page */
   }
@@ -146,6 +153,7 @@ storefront.post("/s/:slug/api/orders", async (c) => {
   const saved = await saveOrder(c.env, shop.id, d, lines.map((l) => ({ id: l.id, name: l.name, qty: l.qty, price: l.price })), d.payment_method, "site");
   if (!saved.ok) return c.json({ error: tt(c, saved.error === "stock" ? "errStock" : "errSomething") }, saved.error === "stock" ? 409 : 500);
   const number = saved.number;
+  pushLater(c as never, { title: `नया ऑर्डर · ${shop.name}`, body: `#${number}, ₹${subtotal}, ${d.city}. ${d.payment_method === "cod" ? "कैश ऑन डिलीवरी" : "UPI, UTR का इंतज़ार"}`, url: "/admin/orders", tag: `order-${shop.id}-${number}` });
   await notifySeller(c.env, shop as never, `New order #${number}`, `${d.name}, ${d.city}. Total ₹${subtotal}. Payment: ${d.payment_method === "cod" ? "COD" : "UPI (waiting for UTR)"}. Open the portal to see it.`);
   const k = await trackKey(c.env, shop.id, number);
   return c.json({ ok: true, number, url: `/s/${shop.slug}/order/${number}?k=${k}` }, 201);
@@ -174,6 +182,7 @@ storefront.post("/s/:slug/api/orders/:number/proof", async (c) => {
   if (dup) return c.json({ error: tt(c, "errBadUtr") }, 400);
   await c.env.DB.prepare("UPDATE orders SET utr = ?, payment_status = 'proof_uploaded' WHERE id = ? AND shop_id = ?").bind(body.data.utr, o.id, shop.id).run();
   await c.env.DB.prepare("INSERT INTO order_events (id, order_id, shop_id, at, type, detail) VALUES (?,?,?,?,?,?)").bind(newId(), o.id, shop.id, new Date().toISOString(), "proof", body.data.utr).run();
+  pushLater(c as never, { title: `UTR आया · ${shop.name}`, body: `ऑर्डर #${number}, ₹${o.total}. दुकान को बैंक में पैसा जाँचना है।`, url: "/admin/orders?f=action", tag: `utr-${shop.id}-${number}` });
   await notifySeller(c.env, shop as never, `Order #${number}: UTR received`, `UTR ${body.data.utr}, ₹${o.total}. Check your bank, then confirm the payment in the portal.`);
   return c.json({ ok: true });
 });
@@ -182,14 +191,14 @@ storefront.post("/s/:slug/api/orders/:number/proof", async (c) => {
 storefront.get("/s/:slug", async (c) => {
   const shop = c.var.shop;
   const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 100`).bind(shop.id).all<ProductRow>();
-  await logView(c, shop.id, shop.status, "view", { page: "home" });
+  await logView(c, shop.id, shop.status, "view", { page: "home" }, shop.name);
   return c.html(homePage(shop, c.var.lang, results, buyerBotNumber(c.env), new URL(c.req.url).origin));
 });
 
 storefront.get("/s/:slug/links", async (c) => {
   const shop = c.var.shop;
   const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 24`).bind(shop.id).all<ProductRow>();
-  await logView(c, shop.id, shop.status, "view", { page: "links" });
+  await logView(c, shop.id, shop.status, "view", { page: "links" }, shop.name);
   return c.html(linksPage(shop, c.var.lang, results, buyerBotNumber(c.env)));
 });
 
@@ -198,7 +207,7 @@ storefront.get("/s/:slug/p/:id", async (c) => {
   const p = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.id = ? AND p.shop_id = ? AND p.active = 1`).bind(c.req.param("id"), shop.id).first<ProductRow>();
   if (!p) return c.html(notFoundPage(shop, c.var.lang), 404);
   const { results: images } = await c.env.DB.prepare("SELECT url FROM product_images WHERE product_id = ? AND shop_id = ? ORDER BY sort").bind(p.id, shop.id).all<{ url: string }>();
-  await logView(c, shop.id, shop.status, "view", { page: "product", id: p.id });
+  await logView(c, shop.id, shop.status, "view", { page: "product", id: p.id }, shop.name);
   const { results: related } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 AND p.id != ? AND p.sold_out = 0 ORDER BY CASE WHEN p.category = ? THEN 0 ELSE 1 END, p.created_at DESC LIMIT 4`).bind(shop.id, p.id, p.category ?? "").all<ProductRow>();
   return c.html(productPage(shop, c.var.lang, p, images, buyerBotNumber(c.env), new URL(c.req.url).origin, related));
 });

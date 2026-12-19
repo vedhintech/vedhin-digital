@@ -10,6 +10,8 @@ const ICONS: Record<string, string> = {
   bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/>',
   backup: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
   audit: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/>',
+  orders: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+  app: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
@@ -132,11 +134,11 @@ details.more[open] summary{margin-bottom:14px}
 @media (max-width:1000px){.kpis{grid-template-columns:1fr 1fr}.cols,.cols.even{grid-template-columns:1fr}.legend{grid-template-columns:1fr 1fr}}
 @media (max-width:860px){
 .app{grid-template-columns:1fr}
-.side{position:sticky;height:auto;flex-direction:row;align-items:center;padding:8px 10px;gap:8px;z-index:20;overflow-x:auto}
-.brand{padding:0 8px 0 4px}.brand span,.dots{display:none}
-.nav{flex-direction:row;gap:2px}.nav a{padding:9px 12px;white-space:nowrap}.nav a[aria-current=page]::before{left:10px;right:10px;top:auto;bottom:0;height:3px;width:auto;border-radius:3px 3px 0 0}
-.side .foot{margin:0 0 0 auto;padding:0}.side .foot button span{display:none}
-.content{padding:20px 16px 48px}.fgrid{grid-template-columns:1fr}
+.side{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;flex-direction:row;align-items:stretch;padding:4px 4px calc(4px + env(safe-area-inset-bottom));gap:0;z-index:30;overflow-x:auto;-webkit-overflow-scrolling:touch;box-shadow:0 -4px 18px rgba(0,0,0,.18)}
+.side .brand,.dots,.side .foot{display:none}
+.nav{flex-direction:row;gap:0;width:100%}.nav a{flex:1 0 64px;flex-direction:column;gap:3px;padding:7px 6px;font-size:11px;white-space:nowrap;justify-content:center;text-align:center;min-height:52px}.nav a .ic{width:22px;height:22px}
+.nav a[aria-current=page]::before{left:14px;right:14px;top:0;bottom:auto;height:3px;width:auto;border-radius:0 0 3px 3px}
+.content{padding:calc(16px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom))}.fgrid{grid-template-columns:1fr}
 .tbl th,.tbl td{padding:11px 12px}.hide-s{display:none}
 }
 @media (max-width:480px){.kpis{gap:10px}.kpi .v{font-size:26px}.legend{grid-template-columns:1fr}.dl{grid-template-columns:1fr;gap:2px}.dl dd{margin-bottom:10px}}
@@ -144,22 +146,26 @@ details.more[open] summary{margin-bottom:14px}
 `;
 
 const NAV: [string, string, string][] = [
-  ["overview", "Overview", "/admin"], ["leads", "Leads", "/admin/leads"], ["shops", "Shops", "/admin/shops"], ["outreach", "Outreach", "/admin/outreach"],
-  ["stats", "Performance", "/admin/stats"], ["bot", "Bot usage", "/admin/bot-usage"], ["audit", "Audit log", "/admin/audit"], ["backup", "Backup", "/admin/backup"],
+  ["overview", "Overview", "/admin"], ["leads", "Leads", "/admin/leads"], ["orders", "Orders", "/admin/orders"], ["shops", "Shops", "/admin/shops"], ["outreach", "Outreach", "/admin/outreach"],
+  ["stats", "Performance", "/admin/stats"], ["bot", "Bot usage", "/admin/bot-usage"], ["audit", "Audit log", "/admin/audit"], ["backup", "Backup", "/admin/backup"], ["app", "Phone app", "/admin/app"],
 ];
+
+/** Tags that make the panel an installable app on the founder's phone (manifest, iOS home screen, service worker). */
+const APP_HEAD = `<meta name="theme-color" content="#141A2B"><link rel="manifest" href="/admin-app.webmanifest"><link rel="apple-touch-icon" href="/admin-app/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Vedhin"><meta name="format-detection" content="telephone=no">`;
+const APP_SCRIPT = `<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/admin-sw.js',{scope:'/admin'}).catch(function(){})}</script>`;
 
 export function adminPage(title: string, active: string, body: Raw | string, flash?: { m?: string; e?: string }): string {
   const nav = NAV.map(([k, label, href]) => html`<a href="${href}" ${k === active ? raw('aria-current="page"') : ""}>${icon(k)}<span>${label}</span></a>`);
   const toast = flash?.m ? html`<div class="toast" role="status">${flash.m}</div>` : flash?.e ? html`<div class="toast e" role="alert">${flash.e}</div>` : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} | Vedhin Admin</title><meta name="robots" content="noindex,nofollow"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"><style>${CSS}</style></head><body>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${esc(title)} | Vedhin Admin</title><meta name="robots" content="noindex,nofollow">${APP_HEAD}<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"><style>${CSS}</style></head><body>
 <div class="app"><aside class="side"><div class="brand"><div class="mark">V</div><div><b>Vedhin</b><span>Founder panel</span></div></div>
 <nav class="nav" aria-label="Main">${nav.join("")}</nav><div class="dots" aria-hidden="true"></div>
 <form class="foot" method="post" action="/admin/logout"><button type="submit">${icon("logout")}<span>Log out</span></button></form></aside>
-<div class="main"><main class="content">${toast}${body}</main></div></div></body></html>`;
+<div class="main"><main class="content">${toast}${body}</main></div></div>${APP_SCRIPT}</body></html>`;
 }
 
 export function authPage(title: string, inner: Raw | string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} | Vedhin Admin</title><meta name="robots" content="noindex,nofollow"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"><style>${CSS}</style></head><body><div class="login"><div class="box"><div class="brand"><div class="mark">V</div><div><b>Vedhin</b><span>Founder panel</span></div></div>${inner}</div></div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${esc(title)} | Vedhin Admin</title><meta name="robots" content="noindex,nofollow">${APP_HEAD}<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"><style>${CSS}</style></head><body><div class="login"><div class="box"><div class="brand"><div class="mark">V</div><div><b>Vedhin</b><span>Founder panel</span></div></div>${inner}</div></div></body></html>`;
 }
 
 export const head = (title: string, sub?: string, actions?: Raw | string): Raw => html`<div class="head"><div><h1>${title}</h1>${sub ? html`<p>${sub}</p>` : ""}</div>${actions ? html`<div class="acts">${actions}</div>` : ""}</div>`;
