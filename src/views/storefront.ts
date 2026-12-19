@@ -125,7 +125,10 @@ if(ls)ls.addEventListener('change',function(){var u=new URL(location.href);u.sea
 })();
 `;
 
-const EXTRA_CSS = `.lang{min-height:40px;max-width:120px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:14px;padding:0 8px;margin-inline-start:auto;margin-inline-end:8px}
+const EXTRA_CSS = `.nav{display:flex;gap:16px;flex-wrap:wrap;font-size:15px}.nav a{text-decoration:none;color:var(--text);padding:6px 0;border-bottom:2px solid transparent}.nav a:hover{border-color:var(--accent)}
+@media(max-width:640px){header.top .wrap{flex-wrap:wrap}.nav{order:3;width:100%;justify-content:space-between;gap:8px;padding-bottom:8px;font-size:14px}}
+.page{padding:28px 0 40px;max-width:760px}.page h1{font-size:34px;margin-bottom:14px}.page h2{font-size:24px;margin:26px 0 10px}.page ul{padding-inline-start:20px}.page li{margin:6px 0}.cbtns{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.lang{min-height:40px;max-width:120px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:14px;padding:0 8px;margin-inline-start:auto;margin-inline-end:8px}
 [dir=rtl] .bar,[dir=rtl] .line{direction:rtl}`;
 
 const jsonForScript = (o: unknown) => JSON.stringify(o).replace(/</g, "\\u003c");
@@ -150,7 +153,7 @@ export function layout(shop: Shop, L: Lang, title: string, body: Raw | string, o
 <style>${css(variant, theme.palette)}${EXTRA_CSS}</style></head>
 <body data-slug="${esc(shop.slug)}">
 ${preview ? `<div class="preview">${esc(T("previewBanner", { shop: shop.name }))}</div>` : ""}
-<header class="top"><div class="wrap"><a class="logo" href="${base(shop)}" aria-label="${esc(shop.name)}">${logo}</a>${langSel}<a class="cartbtn" href="${base(shop)}/cart">${esc(T("cart"))} <b data-count>0</b></a></div></header>
+<header class="top"><div class="wrap"><a class="logo" href="${base(shop)}" aria-label="${esc(shop.name)}">${logo}</a><nav class="nav" aria-label="${esc(shop.name)}"><a href="${base(shop)}">${esc(T("navHome"))}</a><a href="${base(shop)}#collection">${esc(T("navShop"))}</a><a href="${base(shop)}/about">${esc(T("navAbout"))}</a><a href="${base(shop)}/contact">${esc(T("navContact"))}</a></nav>${langSel}<a class="cartbtn" href="${base(shop)}/cart">${esc(T("cart"))} <b data-count>0</b></a></div></header>
 ${body}
 <script>window.T=${jsonForScript(clientT)};</script>
 <script>${CLIENT_JS}${opts.script ?? ""}</script>
@@ -192,7 +195,7 @@ ${products.length ? html`<div class="grid">${products.map((x) => card(shop, T, x
       shop.address || shop.maps_url
         ? html`<section><div class="wrap"><h2>${T("visitStore")}</h2><div class="panel info">${shop.address ? html`<div>${shop.address}</div>` : ""}${safeUrl(shop.maps_url) ? html`<div><a class="btn ghost" href="${safeUrl(shop.maps_url)}" rel="noopener">${T("openMaps")}</a></div>` : ""}</div></div></section>`
         : "",
-    footer: () => html`<footer class="footer"><div class="wrap"><h3>${shop.name}</h3><p>${[shop.phone ? `${T("phoneLabel")}: ${shop.phone}` : "", shop.instagram ? `Instagram: ${shop.instagram}` : ""].filter(Boolean).join("  |  ")}</p><p><a href="${base(shop)}/track">${T("trackOrder")}</a>  |  <a href="${base(shop)}/privacy">${T("privacy")}</a></p><small>${T("poweredBy")}</small></div></footer>`,
+    footer: () => html`<footer class="footer"><div class="wrap"><h3>${shop.name}</h3><p>${[shop.phone ? `${T("phoneLabel")}: ${shop.phone}` : "", shop.instagram ? `Instagram: ${shop.instagram}` : ""].filter(Boolean).join("  |  ")}</p><p><a href="${base(shop)}/track">${T("trackOrder")}</a>  |  <a href="${base(shop)}/shipping">${T("policies")}</a>  |  <a href="${base(shop)}/privacy">${T("privacy")}</a></p><small>${T("poweredBy")}</small></div></footer>`,
   };
   const body = theme.sections.map((s) => String(sec[s]?.() ?? "")).join("\n");
   const bar = wa ? `<div class="bar"><a class="btn wa" href="${esc(wa)}" rel="noopener">${esc(T("askOnWhatsapp"))}</a></div>` : "";
@@ -353,3 +356,46 @@ self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;c
 e.respondWith(fetch(r).then(res=>{if(res.ok&&(r.mode==='navigate'||/\\.(svg|webp|png|jpg)$/.test(u.pathname))){const cp=res.clone();caches.open(C).then(c=>c.put(r,cp))}return res}).catch(()=>caches.match(r).then(m=>m||new Response('You are offline. Please try again shortly.',{status:503}))))});`;
 
 export type { Theme };
+
+
+// ---------- extra pages (full multi-page site) ----------
+const footerLine = (shop: Shop, T: Tr) => html`<p class="note" style="margin-top:28px"><a href="${base(shop)}">${T("backToShop")}</a>  |  <a href="${base(shop)}/shipping">${T("policies")}</a>  |  <a href="${base(shop)}/privacy">${T("privacy")}</a></p>`;
+
+export function aboutPage(shop: Shop, L: Lang): string {
+  const T = trFor(L);
+  const theme = parseTheme(shop.theme_json, shop.name, shop.category);
+  const jewel = variantOf(shop) === "jewellery";
+  const story = theme.story || T(jewel ? "aboutJewel" : "aboutDress", { shop: shop.name });
+  const body = html`<div class="wrap page"><h1>${T("aboutTitle", { shop: shop.name })}</h1><p>${story}</p>
+<h2>${T("whyUs")}</h2><ul><li>${T("why1")}</li><li>${T("why2")}</li><li>${T("why3")}</li></ul>
+${jewel ? html`<h2>${T("careTitle")}</h2><ul><li>${T("care1")}</li><li>${T("care2")}</li><li>${T("care3")}</li></ul>` : ""}
+${shop.address ? html`<h2>${T("visitStore")}</h2><p>${shop.address}</p>${safeUrl(shop.maps_url) ? html`<p><a class="btn ghost" href="${safeUrl(shop.maps_url)}" rel="noopener">${T("openMaps")}</a></p>` : ""}` : ""}
+${footerLine(shop, T)}</div>`;
+  return layout(shop, L, `${T("navAbout")} | ${shop.name}`, body);
+}
+
+export function contactPage(shop: Shop, L: Lang, botNumber?: string | null): string {
+  const T = trFor(L);
+  const wa = botNumber ? waLink(botNumber, buyerGreeting(shop.slug)) : waLink(shop.whatsapp || shop.phone, `Hi ${shop.name}`);
+  const social = [["Instagram", shop.instagram], ["Facebook", shop.facebook], ["YouTube", shop.youtube]].filter(([, u]) => safeUrl(u as string | null)) as [string, string][];
+  const body = html`<div class="wrap page"><h1>${T("contactTitle", { shop: shop.name })}</h1><p>${T("contactLead")}</p>
+<div class="cbtns">${wa ? html`<a class="btn wa" href="${wa}" rel="noopener">${T("askOnWhatsapp")}</a>` : ""}${shop.phone ? html`<a class="btn ghost" href="tel:${shop.phone}">${T("callUs")} ${shop.phone}</a>` : ""}${shop.email ? html`<a class="btn ghost" href="mailto:${shop.email}">${T("emailUs")}</a>` : ""}</div>
+${shop.address ? html`<h2>${T("visitStore")}</h2><p>${shop.address}</p>${safeUrl(shop.maps_url) ? html`<p><a class="btn ghost" href="${safeUrl(shop.maps_url)}" rel="noopener">${T("openMaps")}</a></p>` : ""}` : ""}
+${social.length ? html`<h2>${T("followUs")}</h2><div class="cbtns">${social.map(([n, u]) => html`<a class="btn ghost" href="${safeUrl(u)}" rel="noopener">${n}</a>`)}</div>` : ""}
+${footerLine(shop, T)}</div>`;
+  return layout(shop, L, `${T("navContact")} | ${shop.name}`, body);
+}
+
+export function shippingPage(shop: Shop, L: Lang): string {
+  const T = trFor(L);
+  const body = html`<div class="wrap page"><h1>${T("shippingTitle")}</h1><ul><li>${T("ship1")}</li><li>${T("ship2")}</li><li>${T("ship3")}</li><li>${T("ship4")}</li></ul>${footerLine(shop, T)}</div>`;
+  return layout(shop, L, `${T("shippingTitle")} | ${shop.name}`, body);
+}
+
+export function categoryPage(shop: Shop, L: Lang, cat: string, products: ProductRow[]): string {
+  const T = trFor(L);
+  const body = html`<div class="wrap page" style="max-width:1080px"><h1>${T("categoryTitle", { cat, shop: shop.name })}</h1>
+${products.length ? html`<div class="grid">${products.map((x) => card(shop, T, x))}</div>` : html`<div class="panel">${T("noProducts")}</div>`}
+<p style="margin-top:20px"><a class="btn ghost" href="${base(shop)}#collection">${T("viewAll")}</a></p></div>`;
+  return layout(shop, L, `${cat} | ${shop.name}`, body);
+}

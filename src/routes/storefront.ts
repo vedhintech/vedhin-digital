@@ -13,7 +13,7 @@ import { email, whatsappText } from "../lib/notify";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
 import { safeUrl } from "../lib/html";
 import { langMw, tt } from "../middleware/lang";
-import { homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
+import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
 
 export const storefront = new Hono<AppBindings>();
 
@@ -230,6 +230,15 @@ storefront.get("/s/:slug/p/:id", async (c) => {
 storefront.get("/s/:slug/cart", (c) => c.html(cartPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/checkout", (c) => c.html(checkoutPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/privacy", (c) => c.html(privacyPage(c.var.shop, c.var.lang)));
+storefront.get("/s/:slug/about", (c) => c.html(aboutPage(c.var.shop, c.var.lang)));
+storefront.get("/s/:slug/contact", (c) => c.html(contactPage(c.var.shop, c.var.lang, buyerBotNumber(c.env))));
+storefront.get("/s/:slug/shipping", (c) => c.html(shippingPage(c.var.shop, c.var.lang)));
+storefront.get("/s/:slug/c/:cat", async (c) => {
+  const shop = c.var.shop;
+  const cat = decodeURIComponent(c.req.param("cat")).slice(0, 40);
+  const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 AND p.category = ? ORDER BY p.created_at DESC LIMIT 100`).bind(shop.id, cat).all<ProductRow>();
+  return c.html(categoryPage(shop, c.var.lang, cat, results));
+});
 storefront.get("/s/:slug/track", (c) => c.html(trackPage(c.var.shop, c.var.lang)));
 
 storefront.get("/s/:slug/track/go", async (c) => {
