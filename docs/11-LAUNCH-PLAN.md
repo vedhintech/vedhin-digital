@@ -112,3 +112,28 @@ Nothing here is done yet. Each step waits for the founder's yes. Hostinger keeps
    the Pages project (the Worker needs them too for cron alerts). BUYER_BOT=on when ready.
 9. Alerts by email instead of Telegram (optional): FOUNDER_EMAIL is already set to vedhin.technology@gmail.com in wrangler.toml; still needs RESEND_API_KEY and MAIL_FROM. Every alert subject starts with "[Vedhin Digital]" so the Gmail label "Vedhin Digital" can catch them. Resend's free plan
    asks for a few DNS records for the sending domain: these are extra Hostinger records and need their own yes.
+
+## What is built on this branch (Dec 19)
+
+- Shop website (jewellery and dress templates): premium design, search and sort, categories, product photo gallery,
+  related products, share, cart, checkout (UPI or cash on delivery), order page with UPI QR and UTR, order tracking,
+  About/Contact/Shipping/Privacy pages, friendly 404s, SEO (canonical, Open Graph, JSON-LD, sitemap), robots.txt,
+  English/Hindi and 9 more languages for the interface.
+- Chat box on every shop: no AI for prices, products, order status, payment and "talk to the seller"; answers in
+  English, Hinglish, Hindi, Marathi, Gujarati, Punjabi, Bengali, Tamil, Telugu, Kannada, Malayalam (+ Marwari words).
+  AI (Gemini free tier) only for new questions, cached 7 days, 40 per shop per day.
+- Seller portal: products, orders (payment check, pack, dispatch with courier + tracking), "New order" for orders
+  from Instagram DM/WhatsApp/phone, "Send on WhatsApp" status updates to the buyer from the seller's own WhatsApp,
+  Instagram bio link page (/s/:slug/links), and the Vedhin assistant (/seller/assistant): add products by guided
+  chat (only the seller's own answers, nothing added without yes), change price/stock/sold out by chat.
+- Founder dashboard: today's actions (who opened their demo, how often, chats; pending payments with one-tap Paid;
+  Rs 99 support renewals with a WhatsApp reminder), money this month, leads with demo opens, follow-ups due
+  (max two, tap to open WhatsApp), Vedhin UPI QR on /pricing.
+- Migrations to apply at go-live: 0005 to 0009 (with `wrangler d1 migrations apply`, step 2 above).
+
+## First outreach (his decision, Dec 19)
+
+Start with 5-10 real Jodhpur jewellery shops instead of waiting for all templates. A starter list from a public
+directory (names only) is in the project files as `vedhin-digital/jodhpur-jewellery-leads.csv`: import it in
+Admin > Leads > Import CSV, add each shop's phone after checking it, Build demo, then "Open in my WhatsApp".
+Each shop gets its own demo link, and the dashboard shows when it is opened. Nothing is sent automatically.
