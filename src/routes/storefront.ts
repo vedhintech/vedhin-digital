@@ -8,13 +8,14 @@ import { t } from "../i18n/hinglish";
 import { newId } from "../lib/id";
 import { hmac, timingSafeEqual } from "../lib/auth";
 import { trackKey } from "../lib/order-key";
+import { saveOrder } from "../lib/orders";
 import { webChatReply } from "../lib/web-chat";
 import { rateLimit, clientIp } from "../lib/rate";
 import { email, whatsappText } from "../lib/notify";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
 import { safeUrl } from "../lib/html";
 import { langMw, tt } from "../middleware/lang";
-import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, sitemapXml, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
+import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, sitemapXml, linksPage, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
 
 export const storefront = new Hono<AppBindings>();
 
@@ -142,43 +143,9 @@ storefront.post("/s/:slug/api/orders", async (c) => {
   const { lines, subtotal } = await priceLines(c, shop.id, items);
   if (lines.some((l) => !l.available)) return c.json({ error: tt(c, "errUnavailable") }, 409);
 
-  // Reserve stock atomically per line; roll back on any failure.
-  const reserved: { id: string; qty: number }[] = [];
-  for (const l of lines) {
-    const r = (await c.env.DB.prepare("UPDATE products SET stock = stock - ? WHERE id = ? AND shop_id = ? AND stock >= ?").bind(l.qty, l.id, shop.id, l.qty).run()) as { meta?: { changes?: number } };
-    if ((r.meta?.changes ?? 0) < 1) {
-      for (const x of reserved) await c.env.DB.prepare("UPDATE products SET stock = stock + ? WHERE id = ? AND shop_id = ?").bind(x.qty, x.id, shop.id).run();
-      return c.json({ error: tt(c, "errStock") }, 409);
-    }
-    reserved.push({ id: l.id, qty: l.qty });
-  }
-
-  const orderId = newId();
-  const now = new Date().toISOString();
-  const status = "placed";
-  const payStatus = d.payment_method === "cod" ? "cod" : "pending";
-  let number = 0;
-  for (let attempt = 0; attempt < 4 && !number; attempt++) {
-    try {
-      // One atomic batch: order + items + event are saved together or not at all.
-      await c.env.DB.batch([
-        c.env.DB.prepare(
-          `INSERT INTO orders (id, shop_id, number, created_at, buyer_name, buyer_phone, address, pincode, city, subtotal, shipping, total, payment_method, payment_status, status)
-           VALUES (?,?,(SELECT COALESCE(MAX(number),0)+1 FROM orders WHERE shop_id = ?),?,?,?,?,?,?,?,0,?,?,?,?)`,
-        ).bind(orderId, shop.id, shop.id, now, d.name, d.phone, d.address, d.pincode, d.city, subtotal, subtotal, d.payment_method, payStatus, status),
-        ...lines.map((l) => c.env.DB.prepare("INSERT INTO order_items (id, order_id, shop_id, product_id, name, qty, price) VALUES (?,?,?,?,?,?,?)").bind(newId(), orderId, shop.id, l.id, l.name, l.qty, l.price)),
-        c.env.DB.prepare("INSERT INTO order_events (id, order_id, shop_id, at, type, detail) VALUES (?,?,?,?,?,?)").bind(newId(), orderId, shop.id, now, "placed", d.payment_method),
-      ]);
-      const row = await c.env.DB.prepare("SELECT number FROM orders WHERE id = ? AND shop_id = ?").bind(orderId, shop.id).first<{ number: number }>();
-      number = row?.number ?? 0;
-    } catch {
-      /* unique(shop_id, number) collision or transient error: the batch rolled back, retry */
-    }
-  }
-  if (!number) {
-    for (const x of reserved) await c.env.DB.prepare("UPDATE products SET stock = stock + ? WHERE id = ? AND shop_id = ?").bind(x.qty, x.id, shop.id).run();
-    return c.json({ error: tt(c, "errSomething") }, 500);
-  }
+  const saved = await saveOrder(c.env, shop.id, d, lines.map((l) => ({ id: l.id, name: l.name, qty: l.qty, price: l.price })), d.payment_method, "site");
+  if (!saved.ok) return c.json({ error: tt(c, saved.error === "stock" ? "errStock" : "errSomething") }, saved.error === "stock" ? 409 : 500);
+  const number = saved.number;
   await notifySeller(c.env, shop as never, `New order #${number}`, `${d.name}, ${d.city}. Total ₹${subtotal}. Payment: ${d.payment_method === "cod" ? "COD" : "UPI (waiting for UTR)"}. Open the portal to see it.`);
   const k = await trackKey(c.env, shop.id, number);
   return c.json({ ok: true, number, url: `/s/${shop.slug}/order/${number}?k=${k}` }, 201);
@@ -217,6 +184,13 @@ storefront.get("/s/:slug", async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 100`).bind(shop.id).all<ProductRow>();
   await logView(c, shop.id, shop.status, "view", { page: "home" });
   return c.html(homePage(shop, c.var.lang, results, buyerBotNumber(c.env), new URL(c.req.url).origin));
+});
+
+storefront.get("/s/:slug/links", async (c) => {
+  const shop = c.var.shop;
+  const { results } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 ORDER BY p.created_at DESC LIMIT 24`).bind(shop.id).all<ProductRow>();
+  await logView(c, shop.id, shop.status, "view", { page: "links" });
+  return c.html(linksPage(shop, c.var.lang, results, buyerBotNumber(c.env)));
 });
 
 storefront.get("/s/:slug/p/:id", async (c) => {

@@ -580,3 +580,23 @@ ${products.length ? html`<div class="grid">${products.map((x) => card(shop, T, x
 <p style="margin-top:20px"><a class="btn ghost" href="${base(shop)}#collection">${T("viewAll")}</a></p></div>`;
   return layout(shop, L, `${cat} | ${shop.name}`, body);
 }
+
+/** Link-in-bio page for Instagram: shop name, main buttons and the newest pieces, sized for a phone. */
+export function linksPage(shop: Shop, L: Lang, products: ProductRow[], botNumber?: string | null): string {
+  const T = trFor(L);
+  const b = base(shop);
+  const theme = parseTheme(shop.theme_json, shop.name, shop.category);
+  const p = PALETTES[theme.palette]!;
+  const logo = theme.logo.mode === "upload" && safeUrl(theme.logo.url) ? raw(`<img src="${esc(safeUrl(theme.logo.url))}" alt="${esc(shop.name)}" height="56">`) : raw(logoSvg(theme.logo, p.primary, p.accent, 56));
+  const wa = botNumber ? waLink(botNumber, buyerGreeting(shop.slug)) : waLink(shop.whatsapp || shop.phone, `Hi ${shop.name}, I saw your Instagram.`);
+  const cats = ([...new Set(products.map((x) => x.category).filter(Boolean))] as string[]).slice(0, 4);
+  const body = html`<div class="wrap" style="max-width:520px;padding-top:28px;padding-bottom:40px;text-align:center">
+<div style="display:flex;justify-content:center;margin-bottom:10px">${logo}</div><h1 style="font-size:30px">${shop.name}</h1>${shop.tagline ? html`<p style="color:var(--muted);margin:6px 0 0">${shop.tagline}</p>` : ""}
+<div style="display:grid;gap:12px;margin:24px 0">
+<a class="btn" href="${b}#collection">${T("shopNow")}</a>
+${cats.map((c) => html`<a class="btn ghost" href="${b}/c/${encodeURIComponent(c)}" style="text-transform:capitalize">${c}</a>`)}
+${wa ? html`<a class="btn wa" href="${wa}" rel="noopener">${T("askOnWhatsapp")}</a>` : ""}
+<a class="btn ghost" href="${b}/track">${T("trackOrder")}</a></div>
+${products.length ? html`<h2 style="font-size:22px;text-align:start;margin:8px 0 14px">${T("featured")}</h2><div class="grid">${products.slice(0, 6).map((x) => card(shop, T, x))}</div>` : ""}</div>`;
+  return layout(shop, L, `${shop.name} | ${T("shopNow")}`, body, { desc: shop.tagline ?? shop.name });
+}

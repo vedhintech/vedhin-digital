@@ -41,3 +41,16 @@ export function personalWaLink(phone: string, text: string): string | null {
   if (d.length !== 10 && !(d.length === 12 && d.startsWith("91"))) return null;
   return `https://wa.me/${d.length === 10 ? "91" + d : d}?text=${encodeURIComponent(text)}`;
 }
+
+/** Message a seller sends to a customer about their order (from the seller's own WhatsApp; nothing is auto-sent). */
+export function buyerUpdateText(o: { shop: string; name: string; number: number; total: number; status: string; paymentStatus: string; method: string; courier: string | null; trackingId: string | null; link: string }): string {
+  const first = o.name.split(/\s+/)[0] || o.name;
+  const amt = "Rs " + o.total.toLocaleString("en-IN");
+  if (o.status === "cancelled") return `Namaste ${first}, ${o.shop} se: aapka order #${o.number} cancel ho gaya hai. Koi sawal ho to yahin reply karein.`;
+  if (o.status === "delivered") return `Namaste ${first}, ${o.shop} se: aapka order #${o.number} pahunch gaya. Shukriya! Kaisa laga, zaroor batayein.\n${o.link}`;
+  if (o.status === "dispatched") return `Namaste ${first}, ${o.shop} se: aapka order #${o.number} bhej diya gaya hai.${o.courier ? ` Courier: ${o.courier}.` : ""}${o.trackingId ? ` Tracking ID: ${o.trackingId}.` : ""}\nOrder dekhein: ${o.link}`;
+  if (o.status === "packed") return `Namaste ${first}, ${o.shop} se: aapka order #${o.number} pack ho gaya hai, jaldi bhej denge.\n${o.link}`;
+  if (o.status === "confirmed") return `Namaste ${first}, ${o.shop} se: aapka order #${o.number} confirm ho gaya (${amt}).\nOrder aur tracking: ${o.link}`;
+  if (o.method === "upi_manual" && o.paymentStatus !== "confirmed") return `Namaste ${first}, ${o.shop} se: aapka order #${o.number} mil gaya. Total ${amt}.\nIs link par UPI se payment karein aur order track karein: ${o.link}`;
+  return `Namaste ${first}, ${o.shop} se: aapka order #${o.number} mil gaya. Total ${amt}, cash on delivery.\nOrder aur tracking: ${o.link}`;
+}
