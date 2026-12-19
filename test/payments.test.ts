@@ -51,3 +51,26 @@ describe("founder alerts by email", () => {
     } finally { globalThis.fetch = orig; }
   });
 });
+
+import { alertSubject, ALERT_PREFIX } from "../src/lib/notify";
+describe("founder alert mail subject", () => {
+  it("always starts with the Vedhin Digital tag so one Gmail label catches it", () => {
+    expect(ALERT_PREFIX).toBe("[Vedhin Digital]");
+    expect(alertSubject("नई लीड: Shree Jewellers\nphone ...")).toBe("[Vedhin Digital] नई लीड: Shree Jewellers");
+    expect(alertSubject("")).toBe("[Vedhin Digital] Alert");
+  });
+});
+
+describe("pay Vedhin by UPI", () => {
+  it("pricing page shows a QR and tap-to-pay UPI links when VEDHIN_UPI_ID is set", async () => {
+    const v = setup({ VEDHIN_UPI_ID: "vedhin@ybl", VEDHIN_UPI_NAME: "Vedhin Technology" });
+    const page = await (await v.req("/pricing")).text();
+    expect(page).toContain("Pay by UPI");
+    expect(page).toContain("<svg");
+    expect(page).toContain("upi://pay?pa=vedhin%40ybl&amp;pn=Vedhin%20Technology&amp;am=499");
+    expect(page).toContain("am=99&amp;");
+  });
+  it("hides the block when no UPI ID is configured", async () => {
+    expect(await (await c.req("/pricing")).text()).not.toContain("Pay by UPI");
+  });
+});

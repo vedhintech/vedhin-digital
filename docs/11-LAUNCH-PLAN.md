@@ -110,5 +110,5 @@ Nothing here is done yet. Each step waits for the founder's yes. Hostinger keeps
    it must say status ok and db true. Shops then open at https://app.vedhin.in/s/<shop>.
 8. Later, when WhatsApp is ready: webhook URL https://app.vedhin.in/webhooks/whatsapp and the WHATSAPP_* secrets on
    the Pages project (the Worker needs them too for cron alerts). BUYER_BOT=on when ready.
-9. Alerts by email instead of Telegram (optional): FOUNDER_EMAIL, RESEND_API_KEY, MAIL_FROM. Resend's free plan
+9. Alerts by email instead of Telegram (optional): FOUNDER_EMAIL is already set to vedhin.technology@gmail.com in wrangler.toml; still needs RESEND_API_KEY and MAIL_FROM. Every alert subject starts with "[Vedhin Digital]" so the Gmail label "Vedhin Digital" can catch them. Resend's free plan
    asks for a few DNS records for the sending domain: these are extra Hostinger records and need their own yes.

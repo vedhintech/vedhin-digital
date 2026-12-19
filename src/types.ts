@@ -26,6 +26,10 @@ export interface Env {
   MAIL_FROM?: string;
   /** Founder alerts by email when Telegram is not configured (needs RESEND_API_KEY and MAIL_FROM). */
   FOUNDER_EMAIL?: string;
+  /** Vedhin Technology's own UPI ID, where sellers pay the setup and support fees (pricing page QR + UPI app link). */
+  VEDHIN_UPI_ID?: string;
+  /** Name shown in the buyer's UPI app for VEDHIN_UPI_ID. */
+  VEDHIN_UPI_NAME?: string;
 }
 
 export interface Shop {
