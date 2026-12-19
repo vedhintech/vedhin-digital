@@ -260,7 +260,8 @@ const leadSchema = z.object({
 
 async function insertLead(env: AppBindings["Bindings"], d: z.infer<typeof leadSchema>): Promise<"added" | "duplicate" | "invalid"> {
   const phone = normPhone(d.phone);
-  if (phone && phone.length !== 10) return "invalid";
+  // Founder's rule (19 Dec): a lead without a 10-digit phone number is not useful, so it is never saved.
+  if (phone.length !== 10) return "invalid";
   if (phone && (await env.DB.prepare("SELECT 1 x FROM leads WHERE phone = ?").bind(phone).first())) return "duplicate";
   const safeUrl = (u: string) => (/^https?:\/\//i.test(u) ? u : null);
   await env.DB.prepare("INSERT INTO leads (id, created_at, source, business_name, owner_name, phone, city, area, category, maps_url, instagram_url, rating, reviews, address, stage, score) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'new', 0)")
@@ -272,7 +273,7 @@ admin.get("/admin/leads/new", (c) => {
   const body = html`${pageHead("Add lead", "Add a shop you found on Google Maps, Instagram or by referral.")}
 <form class="panel" method="post" action="/admin/leads"><div class="panel-b">
 <div class="fgrid"><div class="field"><label for="bn">Shop name</label><input id="bn" name="business_name" required maxlength="100"></div>
-<div class="field"><label for="ph">Phone (10 digits)</label><input id="ph" name="phone" inputmode="numeric" maxlength="14"></div>
+<div class="field"><label for="ph">Phone (10 digits, required)</label><input id="ph" name="phone" inputmode="numeric" maxlength="14" required></div>
 <div class="field"><label for="on">Owner name</label><input id="on" name="owner_name" maxlength="80"></div>
 <div class="field"><label for="cat">Category</label><select id="cat" name="category"><option value="ladies_dress">Ladies dress</option><option value="jewellery">Jewellery</option></select></div>
 <div class="field"><label for="ar">Area</label><input id="ar" name="area" maxlength="60"></div>
@@ -289,7 +290,7 @@ admin.post("/admin/leads", async (c) => {
   if (!parsed.success) return c.redirect(go("/admin/leads/new", undefined, "Enter a valid shop name and phone number."));
   const r = await insertLead(c.env, parsed.data);
   if (r === "duplicate") return c.redirect(go("/admin/leads", undefined, "This phone number already exists."));
-  if (r === "invalid") return c.redirect(go("/admin/leads/new", undefined, "Phone number must be 10 digits."));
+  if (r === "invalid") return c.redirect(go("/admin/leads/new", undefined, "A 10-digit phone number is required."));
   await audit(c.env, "lead_add", parsed.data.business_name);
   return c.redirect(go("/admin/leads", "Lead added."));
 });
