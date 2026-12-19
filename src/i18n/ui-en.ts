@@ -1,6 +1,15 @@
 // Source of truth for all buyer-facing text. {name} style placeholders are filled by tr().
 export const en = {
   cart: "Cart",
+  chatOpen: "Chat with us",
+  chatTitle: "Ask {shop}",
+  chatPlaceholder: "Type a product name or question",
+  chatSend: "Send",
+  chatClose: "Close chat",
+  chatProducts: "Products",
+  chatOrder: "My order",
+  chatPay: "How to pay",
+  chatSeller: "Talk to the shop",
   navHome: "Home",
   navShop: "Shop",
   navAbout: "About",

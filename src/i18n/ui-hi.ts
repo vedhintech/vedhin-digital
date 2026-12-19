@@ -1,6 +1,15 @@
 import type { UiKey } from "./ui-en";
 export const hi: Partial<Record<UiKey, string>> = {
   cart: "कार्ट",
+  chatOpen: "हमसे बात करें",
+  chatTitle: "{shop} से पूछें",
+  chatPlaceholder: "प्रोडक्ट का नाम या सवाल लिखें",
+  chatSend: "भेजें",
+  chatClose: "चैट बंद करें",
+  chatProducts: "प्रोडक्ट",
+  chatOrder: "मेरा ऑर्डर",
+  chatPay: "पेमेंट कैसे करें",
+  chatSeller: "दुकान से बात",
   navHome: "होम",
   navShop: "शॉप",
   navAbout: "हमारे बारे में",

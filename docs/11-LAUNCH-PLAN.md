@@ -46,6 +46,13 @@ free until paying clients come in.
   cheapest design: one Meta setup, replies inside 24 hours free. Trade-off: buyers see the Vedhin number, not the
   shop's own. A shop's own number needs its own Meta setup each (paid-later option).
 
+## Free chat without Meta (founder, 19 Dec: no budget for Meta's API)
+- Every shop page has a chat box (src/lib/web-chat.ts): products, prices, order status (order number + phone),
+  how to pay, and "talk to the shop" which opens the owner's own WhatsApp. Rules only, no AI, no Meta, free.
+- The WhatsApp buyer assistant stays in the code but off (BUYER_BOT) until there is income for a separate number.
+- Pricing: website Rs 499 one time, support Rs 99 a month. Market: Jodhpur and Jaipur first, then every other
+  town in Rajasthan.
+
 ## Phases
 1. Done on this branch: buyer assistant, UPI QR, personal outreach message.
 2. Templates and look: 10 complete multi-page templates per category. Order: artificial jewellery, ladies dress,
@@ -55,7 +62,7 @@ free until paying clients come in.
 4. Founder money view: DONE in part on this branch: setup price Rs 499, "Mark as paid" records the amount
    (payments table, migration 0006), Performance page shows money in this month and all time. Still to come:
    renewals due, and Vedhin Technology's own gateway (Razorpay/Cashfree in Vedhin's name) writing to payments.
-   Monthly support price is not decided yet (code still says Rs 499/month).
+   Monthly support is Rs 99 (founder, 19 Dec).
 5. Smarter buyer assistant: Instagram links on every product, "order on WhatsApp" from a product, order
    summary in chat, cheap AI only for questions the rules cannot answer (budget capped per shop).
 6. Later: client's own domain or hosting (export or point the domain), monthly maintenance plan, Instagram DM

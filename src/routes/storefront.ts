@@ -8,6 +8,7 @@ import { t } from "../i18n/hinglish";
 import { newId } from "../lib/id";
 import { hmac, timingSafeEqual } from "../lib/auth";
 import { trackKey } from "../lib/order-key";
+import { webChatReply } from "../lib/web-chat";
 import { rateLimit, clientIp } from "../lib/rate";
 import { email, whatsappText } from "../lib/notify";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
@@ -230,6 +231,17 @@ storefront.get("/s/:slug/p/:id", async (c) => {
 storefront.get("/s/:slug/cart", (c) => c.html(cartPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/checkout", (c) => c.html(checkoutPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/privacy", (c) => c.html(privacyPage(c.var.shop, c.var.lang)));
+// Free chat box on the shop website (no Meta, no AI). Rate-limited per visitor.
+storefront.post("/s/:slug/api/chat", async (c) => {
+  const shop = c.var.shop;
+  if (!rateLimit(`chat:${clientIp(c.req.raw)}`, 40, 10 * 60_000)) return c.json({ error: tt(c, "errTooMany") }, 429);
+  const body = z.object({ text: z.string().trim().min(1).max(300), lang: z.string().max(5).optional() }).safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: tt(c, "errInvalid") }, 400);
+  const out = await webChatReply(c.env, shop, body.data.text, new URL(c.req.url).origin, body.data.lang);
+  // Kept for the seller's insight, with digits masked (phone numbers never stored here).
+  await c.env.DB.prepare("INSERT INTO chat_messages (id, shop_id, lead_id, at, direction, kind, body) VALUES (?,?,?,?,?,?,?)").bind(newId(), shop.id, null, new Date().toISOString(), "in", "web", body.data.text.replace(/\d{5,}/g, "…").slice(0, 300)).run();
+  return c.json({ replies: out.replies });
+});
 storefront.get("/s/:slug/about", (c) => c.html(aboutPage(c.var.shop, c.var.lang)));
 storefront.get("/s/:slug/contact", (c) => c.html(contactPage(c.var.shop, c.var.lang, buyerBotNumber(c.env))));
 storefront.get("/s/:slug/shipping", (c) => c.html(shippingPage(c.var.shop, c.var.lang)));

@@ -10,7 +10,7 @@ Public business details (name, address, phone, rating, Maps link) are used only 
 - Vedhin Technology provides a hosted online shop, seller portal, and limited chatbot.
 - **"Lifetime" means:** as long as the Vedhin platform operates, for the shop on our subdomain, within fair-use limits (storage, traffic, bot messages). Custom domain, extra storage, heavy traffic, and extra features are separate.
 - We may change or discontinue the platform with 60 days' notice and will provide export of shop data (products, orders) in CSV.
-- Support: first month free; after that Rs 499/month plan for bug support and bot usage; 2 free change-requests included in setup, then Rs 99 each.
+- Support: first month free; after that Rs 99/month plan for bug support and bot usage; 2 free change-requests included in setup, then Rs 99 each.
 - Seller is responsible for product listings, pricing, packing, shipping, returns, refunds, GST/tax and legal compliance. Vedhin is a technology provider, not the seller.
 - Vedhin does not hold customer money. Payments go directly to the seller's UPI/bank. Payment confirmation is the seller's responsibility.
 - No prohibited products (counterfeit brand goods, illegal items). We may suspend shops violating this.

@@ -107,7 +107,7 @@ textarea{min-height:96px}
 `;
 }
 
-const CLIENT_KEYS = ["addedToCart", "cartEmpty", "unavailable", "decrease", "increase", "networkError", "errInvalid", "errSomething", "utrInvalid", "utrThanks"] as const;
+const CLIENT_KEYS = ["networkError", "addedToCart", "cartEmpty", "unavailable", "decrease", "increase", "networkError", "errInvalid", "errSomething", "utrInvalid", "utrThanks"] as const;
 
 const CLIENT_JS = `
 (function(){
@@ -125,7 +125,22 @@ if(ls)ls.addEventListener('change',function(){var u=new URL(location.href);u.sea
 })();
 `;
 
-const EXTRA_CSS = `.nav{display:flex;gap:16px;flex-wrap:wrap;font-size:15px}.nav a{text-decoration:none;color:var(--text);padding:6px 0;border-bottom:2px solid transparent}.nav a:hover{border-color:var(--accent)}
+/** Free chat box (rules engine in src/lib/web-chat.ts). Replies are shown as text; only https links become links. */
+const CHAT_JS = (L: string) => `(function(){var f=document.getElementById('chatfab'),b=document.getElementById('chatbox'),log=document.getElementById('chatlog'),fm=document.getElementById('chatform'),inp=document.getElementById('chatinput');if(!f||!b)return;var started=false;
+function add(t,me){var d=document.createElement('div');d.className='msg '+(me?'me':'bot');String(t).split(/(https:\\/\\/[^\\s]+)/).forEach(function(p){if(/^https:\\/\\//.test(p)){var a=document.createElement('a');a.href=p;a.textContent=p;a.rel='noopener';a.target='_blank';d.appendChild(a)}else d.appendChild(document.createTextNode(p))});log.appendChild(d);log.scrollTop=log.scrollHeight}
+function send(t){t=String(t||'').trim();if(!t)return;add(t,true);fetch('/s/'+document.body.dataset.slug+'/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:t,lang:${JSON.stringify(L)}})}).then(function(r){return r.json()}).then(function(j){(j.replies||[j.error||'']).forEach(function(x){add(x,false)})}).catch(function(){add(window.T.networkError,false)})}
+function open(o){b.hidden=!o;f.setAttribute('aria-expanded',String(o));if(o){if(!started){started=true;send('hi');log.firstChild&&log.removeChild(log.firstChild)}inp.focus()}}
+f.onclick=function(){open(b.hidden)};document.getElementById('chatx').onclick=function(){open(false);f.focus()};
+fm.onsubmit=function(e){e.preventDefault();send(inp.value);inp.value=''};
+b.querySelectorAll('.chatq button').forEach(function(x){x.onclick=function(){send(x.dataset.q)}})})();`;
+
+const EXTRA_CSS = `.chatfab{position:fixed;inset-inline-end:16px;bottom:88px;z-index:30;border:0;border-radius:999px;background:var(--primary);color:var(--on-primary);font:600 15px var(--body);padding:12px 18px;box-shadow:0 6px 20px rgba(0,0,0,.18);cursor:pointer}
+.chatbox{position:fixed;inset-inline-end:12px;bottom:84px;z-index:31;width:min(360px,calc(100vw - 24px));max-height:70vh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 12px 36px rgba(0,0,0,.2)}
+.chatbox[hidden]{display:none}.chathd{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border);font-weight:700}.chathd button{border:0;background:none;font-size:22px;cursor:pointer;color:var(--text)}
+.chatlog{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:160px}.msg{max-width:88%;padding:9px 12px;border-radius:12px;white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.45}.msg.me{align-self:flex-end;background:var(--primary);color:var(--on-primary)}.msg.bot{align-self:flex-start;background:var(--bg);border:1px solid var(--border)}.msg a{color:inherit;text-decoration:underline}
+.chatq{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}.chatq button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
+.chatin{display:flex;gap:6px;padding:10px;border-top:1px solid var(--border)}.chatin input{flex:1;min-height:42px;border:1px solid var(--border);border-radius:10px;padding:0 10px;font:inherit;background:var(--bg);color:var(--text)}.chatin button{min-height:42px;border:0;border-radius:10px;background:var(--primary);color:var(--on-primary);font:600 14px var(--body);padding:0 14px;cursor:pointer}
+.nav{display:flex;gap:16px;flex-wrap:wrap;font-size:15px}.nav a{text-decoration:none;color:var(--text);padding:6px 0;border-bottom:2px solid transparent}.nav a:hover{border-color:var(--accent)}
 @media(max-width:640px){header.top .wrap{flex-wrap:wrap}.nav{order:3;width:100%;justify-content:space-between;gap:8px;padding-bottom:8px;font-size:14px}}
 .page{padding:28px 0 40px;max-width:760px}.page h1{font-size:34px;margin-bottom:14px}.page h2{font-size:24px;margin:26px 0 10px}.page ul{padding-inline-start:20px}.page li{margin:6px 0}.cbtns{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
 .lang{min-height:40px;max-width:120px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:14px;padding:0 8px;margin-inline-start:auto;margin-inline-end:8px}
@@ -155,7 +170,13 @@ export function layout(shop: Shop, L: Lang, title: string, body: Raw | string, o
 ${preview ? `<div class="preview">${esc(T("previewBanner", { shop: shop.name }))}</div>` : ""}
 <header class="top"><div class="wrap"><a class="logo" href="${base(shop)}" aria-label="${esc(shop.name)}">${logo}</a><nav class="nav" aria-label="${esc(shop.name)}"><a href="${base(shop)}">${esc(T("navHome"))}</a><a href="${base(shop)}#collection">${esc(T("navShop"))}</a><a href="${base(shop)}/about">${esc(T("navAbout"))}</a><a href="${base(shop)}/contact">${esc(T("navContact"))}</a></nav>${langSel}<a class="cartbtn" href="${base(shop)}/cart">${esc(T("cart"))} <b data-count>0</b></a></div></header>
 ${body}
+<button type="button" class="chatfab" id="chatfab" aria-expanded="false" aria-controls="chatbox">${esc(T("chatOpen"))}</button>
+<section class="chatbox" id="chatbox" hidden aria-label="${esc(T("chatTitle", { shop: shop.name }))}"><div class="chathd"><span>${esc(T("chatTitle", { shop: shop.name }))}</span><button type="button" id="chatx" aria-label="${esc(T("chatClose"))}">&times;</button></div>
+<div class="chatlog" id="chatlog" role="log" aria-live="polite"></div>
+<div class="chatq"><button type="button" data-q="products">${esc(T("chatProducts"))}</button><button type="button" data-q="order status">${esc(T("chatOrder"))}</button><button type="button" data-q="payment">${esc(T("chatPay"))}</button><button type="button" data-q="seller">${esc(T("chatSeller"))}</button></div>
+<form class="chatin" id="chatform"><input id="chatinput" maxlength="300" autocomplete="off" placeholder="${esc(T("chatPlaceholder"))}" aria-label="${esc(T("chatPlaceholder"))}"><button type="submit">${esc(T("chatSend"))}</button></form></section>
 <script>window.T=${jsonForScript(clientT)};</script>
+<script>${CHAT_JS(L)}</script>
 <script>${CLIENT_JS}${opts.script ?? ""}</script>
 <script>if('serviceWorker' in navigator){navigator.serviceWorker.register('${base(shop)}/sw.js',{scope:'${base(shop)}/'}).catch(function(){})}</script>
 </body></html>`;

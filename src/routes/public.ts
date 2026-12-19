@@ -20,7 +20,7 @@ publicPages.get("/pricing", (c) =>
 <p class="lead">We build your shop, add your products and keep it running. You sell. Payments go straight to your own UPI. We never hold your customers' money.</p>
 <div class="plans">
 <section class="plan"><b>Setup</b><div class="price">₹${PRICING.setup.toLocaleString("en-IN")} <small>one time</small></div><ul><li>Your own shop link, ready to share</li><li>Seller portal and WhatsApp assistant</li><li>Orders by UPI or cash on delivery</li><li>2 free change requests, then ₹99 each</li></ul></section>
-<section class="plan"><b>Support (optional)</b><div class="price">₹499 <small>per month</small></div><ul><li>First month free</li><li>Fixes and help when you need it</li><li>Assistant usage included</li><li>Cancel any time</li></ul></section>
+<section class="plan"><b>Support (optional)</b><div class="price">₹${PRICING.support} <small>per month</small></div><ul><li>First month free</li><li>Fixes and help when you need it</li><li>Assistant usage included</li><li>Cancel any time</li></ul></section>
 </div>
 <h2>Add-ons</h2>
 <table><tbody><tr><td>Your own domain name</td><td>Quoted separately</td></tr><tr><td>Online payment gateway setup (your own account)</td><td>₹499</td></tr><tr><td>Extra shop design</td><td>₹499</td></tr><tr><td>Festival banner</td><td>₹299</td></tr><tr><td>Remove Vedhin footer branding</td><td>₹299</td></tr></tbody></table>

@@ -17,7 +17,7 @@ import { trackKey } from "./order-key";
 import { email, whatsappText } from "./notify";
 import { detectLang, devanagariToRules } from "../i18n/bot";
 
-type BLang = "en" | "hinglish" | "hi";
+export type BLang = "en" | "hinglish" | "hi";
 export const BUYER_LIMITS = { messagesPerShopPerDay: 400, messagesPerBuyerPerDay: 40, productsListed: 8, sessionDays: 30 };
 
 const SHOP_COLS = "id, slug, name, tagline, category, status, expires_at, plan, template_id, theme_json, logo_url, phone, whatsapp, email, maps_url, address, instagram, facebook, youtube, upi_id, upi_qr_url";
@@ -54,7 +54,7 @@ interface Catalog {
 const STATUS_EN = { placed: "Order received", confirmed: "Confirmed", packed: "Packed", dispatched: "Dispatched", delivered: "Delivered", cancelled: "Cancelled", returned: "Returned" };
 const PAY_EN = { pending: "payment pending", proof_uploaded: "payment proof sent, seller checking", confirmed: "paid", rejected: "payment not found, please check", cod: "cash on delivery" };
 
-const C: Record<BLang, Catalog> = {
+export const C: Record<BLang, Catalog> = {
   en: {
     welcome: (s) => `Welcome to ${s}! I am the shop's WhatsApp assistant.`,
     menu: "Reply with a number:\n1 See products and prices\n2 My order status\n3 How to pay\n4 Talk to the seller\nOr just type a product name to see its price.",
@@ -135,19 +135,19 @@ const C: Record<BLang, Catalog> = {
 /** Text the storefront pre-fills so the bot knows which shop the buyer came from. */
 export const buyerGreeting = (slug: string, product?: string) => (product ? `Hi #${slug} - ${product}` : `Hi #${slug}`);
 
-const SHOP_TAG_RE = /#([a-z0-9][a-z0-9-]{1,60})\b/i;
-const STOP_RE = /^(stop|unsubscribe|band karo|mat bhejo|nahi chahiye|रोको|बंद करो|मत भेजो)\b/;
-const MENU_RE = /^(hi|hello|hey|hii+|namaste|namaskar|menu|start|help)\b/;
-const PRODUCTS_RE = /\b(products?|catalog(ue)?|collection|kya kya|list|dikhao|items?)\b|^1$/;
-const ORDER_RE = /\b(order|status|tracking|track|parcel|kab aayega|kahan hai|courier)\b|^2$/;
-const PAY_RE = /\b(pay|payment|upi|qr|gpay|phonepe|paytm|paisa|paise kaise)\b|^3$/;
-const SELLER_RE = /\b(seller|owner|call|baat|talk|human|insaan|bhaiya|didi)\b|^4$/;
-const PRICE_WORDS_RE = /\b(price|rate|kitna|kitne|kitni|bhav|daam|dam|cost|ka|ki|ke|hai|kya|batao|bataiye|please|pls|plz|the|of|is|what|how|much)\b/g;
+export const SHOP_TAG_RE = /#([a-z0-9][a-z0-9-]{1,60})\b/i;
+export const STOP_RE = /^(stop|unsubscribe|band karo|mat bhejo|nahi chahiye|रोको|बंद करो|मत भेजो)\b/;
+export const MENU_RE = /^(hi|hello|hey|hii+|namaste|namaskar|menu|start|help)\b/;
+export const PRODUCTS_RE = /\b(products?|catalog(ue)?|collection|kya kya|list|dikhao|items?)\b|^1$/;
+export const ORDER_RE = /\b(order|status|tracking|track|parcel|kab aayega|kahan hai|courier)\b|^2$/;
+export const PAY_RE = /\b(pay|payment|upi|qr|gpay|phonepe|paytm|paisa|paise kaise)\b|^3$/;
+export const SELLER_RE = /\b(seller|owner|call|baat|talk|human|insaan|bhaiya|didi)\b|^4$/;
+export const PRICE_WORDS_RE = /\b(price|rate|kitna|kitne|kitni|bhav|daam|dam|cost|ka|ki|ke|hai|kya|batao|bataiye|please|pls|plz|the|of|is|what|how|much)\b/g;
 const UTR_RE = /\b(\d{12})\b/;
 
 interface BuyerOrder { id: string; number: number; status: string; payment_status: string; payment_method: string; total: number; courier: string | null; tracking_id: string | null }
 
-function langOf(text: string, prev: string | null): BLang {
+export function langOf(text: string, prev: string | null): BLang {
   const l = detectLang(text);
   if (l === "hi" || l === "hinglish" || l === "en") return l;
   if (l) return "en";
@@ -208,11 +208,11 @@ async function pendingUpiOrder(env: Env, shopId: string, phone: string): Promise
   return env.DB.prepare("SELECT id, number, status, payment_status, payment_method, total, courier, tracking_id FROM orders WHERE shop_id = ? AND substr(buyer_phone, -10) = ? AND payment_method = 'upi_manual' AND payment_status IN ('pending','rejected','proof_uploaded') AND status NOT IN ('cancelled','returned') ORDER BY created_at DESC LIMIT 1")
     .bind(shopId, phone).first<BuyerOrder>();
 }
-async function orderUrl(env: Env, base: string, shop: Shop, n: number) {
+export async function orderUrl(env: Env, base: string, shop: Shop, n: number) {
   return `${base}/s/${shop.slug}/order/${n}?k=${await trackKey(env, shop.id, n)}`;
 }
 
-async function productList(env: Env, shop: Shop, base: string, B: Catalog, head: string): Promise<string> {
+export async function productList(env: Env, shop: Shop, base: string, B: Catalog, head: string): Promise<string> {
   const { results } = await env.DB.prepare("SELECT id, name, price, sold_out, stock FROM products WHERE shop_id = ? AND active = 1 ORDER BY sold_out ASC, created_at DESC LIMIT ?")
     .bind(shop.id, BUYER_LIMITS.productsListed).all<{ id: string; name: string; price: number; sold_out: number; stock: number }>();
   if (!results.length) return B.noProducts;
@@ -220,7 +220,7 @@ async function productList(env: Env, shop: Shop, base: string, B: Catalog, head:
   return `${head}\n${lines.join("\n")}\n${base}/s/${shop.slug}`;
 }
 
-async function priceOf(env: Env, shop: Shop, base: string, B: Catalog, q: string): Promise<string> {
+export async function priceOf(env: Env, shop: Shop, base: string, B: Catalog, q: string): Promise<string> {
   const words = q.split(/\s+/).filter((w) => w.length > 1);
   const { results } = await env.DB.prepare("SELECT id, name, price, mrp, sold_out, stock FROM products WHERE shop_id = ? AND active = 1").bind(shop.id).all<{ id: string; name: string; price: number; mrp: number | null; sold_out: number; stock: number }>();
   const hits = results.filter((p) => words.every((w) => p.name.toLowerCase().includes(w))).slice(0, 5);
