@@ -32,3 +32,24 @@ describe("premium shop template", () => {
     expect((await c.req("/s/demo/sitemap.xml")).status).toBe(404);
   });
 });
+
+describe("e-commerce basics", () => {
+  it("search box, sort, related products, share link and friendly 404s", async () => {
+    seedShop(c.raw, "S1", "sona", { status: "live", name: "Sona Kundan", category: "jewellery" });
+    for (let i = 1; i <= 6; i++) seedProduct(c.raw, "P" + i, "S1", "Jhumka " + i, 100 * i);
+    const home = await (await c.req("/s/sona")).text();
+    expect(home).toContain('id="q"');
+    expect(home).toContain('id="sort"');
+    expect(home).toContain('data-price="300"');
+    const pd = await (await c.req("/s/sona/p/P1")).text();
+    expect(pd).toContain("You may also like");
+    expect(pd).toContain("https://wa.me/?text=");
+    const nf = await c.req("/s/sona/p/NOPE");
+    expect(nf.status).toBe(404);
+    expect(await nf.text()).toContain("Go to the shop");
+    const page404 = await c.req("/nothing-here", { headers: { accept: "text/html" } });
+    expect(page404.status).toBe(404);
+    expect(await page404.text()).toContain("Page not found");
+    expect(await (await c.req("/robots.txt")).text()).toContain("Disallow: /admin");
+  });
+});

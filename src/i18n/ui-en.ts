@@ -175,6 +175,17 @@ export const en = {
   errNoPayment: "This order does not need a payment.",
   errLinkInvalid: "This link is not valid.",
   productRemoved: "This product was removed.",
+  searchPh: "Search products",
+  sortLabel: "Sort",
+  sortNew: "Newest",
+  sortLow: "Price: low to high",
+  sortHigh: "Price: high to low",
+  noMatch: "No products match your search.",
+  related: "You may also like",
+  shareWa: "Share on WhatsApp",
+  notFoundTitle: "Page not found",
+  notFoundText: "This page does not exist or was moved.",
+  goHome: "Go to the shop",
 } as const;
 
 export type UiKey = keyof typeof en;

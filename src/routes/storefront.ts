@@ -15,7 +15,7 @@ import { email, whatsappText } from "../lib/notify";
 import { PALETTES, defaultTheme, placeholderSvg } from "../lib/theme";
 import { safeUrl } from "../lib/html";
 import { langMw, tt } from "../middleware/lang";
-import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, sitemapXml, linksPage, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
+import { aboutPage, contactPage, shippingPage, categoryPage, homePage, productPage, cartPage, checkoutPage, orderPage, trackPage, privacyPage, manifestFor, iconSvg, sitemapXml, linksPage, notFoundPage, SW_JS, type ProductRow, type OrderView } from "../views/storefront";
 
 export const storefront = new Hono<AppBindings>();
 
@@ -196,10 +196,11 @@ storefront.get("/s/:slug/links", async (c) => {
 storefront.get("/s/:slug/p/:id", async (c) => {
   const shop = c.var.shop;
   const p = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.id = ? AND p.shop_id = ? AND p.active = 1`).bind(c.req.param("id"), shop.id).first<ProductRow>();
-  if (!p) return c.html(trackPage(shop, c.var.lang, tt(c, "errProductNotFound")), 404);
+  if (!p) return c.html(notFoundPage(shop, c.var.lang), 404);
   const { results: images } = await c.env.DB.prepare("SELECT url FROM product_images WHERE product_id = ? AND shop_id = ? ORDER BY sort").bind(p.id, shop.id).all<{ url: string }>();
   await logView(c, shop.id, shop.status, "view", { page: "product", id: p.id });
-  return c.html(productPage(shop, c.var.lang, p, images, buyerBotNumber(c.env), new URL(c.req.url).origin));
+  const { results: related } = await c.env.DB.prepare(`SELECT ${PRODUCT_COLS} FROM products p WHERE p.shop_id = ? AND p.active = 1 AND p.id != ? AND p.sold_out = 0 ORDER BY CASE WHEN p.category = ? THEN 0 ELSE 1 END, p.created_at DESC LIMIT 4`).bind(shop.id, p.id, p.category ?? "").all<ProductRow>();
+  return c.html(productPage(shop, c.var.lang, p, images, buyerBotNumber(c.env), new URL(c.req.url).origin, related));
 });
 
 storefront.get("/s/:slug/cart", (c) => c.html(cartPage(c.var.shop, c.var.lang)));

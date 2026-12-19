@@ -95,6 +95,8 @@ section{padding:56px 0}@media(min-width:860px){section{padding:80px 0}}
 .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;margin-bottom:22px;scrollbar-width:thin}
 .chip{flex:none;min-height:42px;padding:0 18px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font:500 14px var(--body);cursor:pointer;color:var(--text);text-transform:capitalize}
 .chip[aria-pressed=true]{background:var(--text);color:var(--bg);border-color:var(--text)}
+.tools{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.tools input{flex:1 1 220px}.tools select{flex:0 0 auto;width:auto;min-width:170px}
+.gal{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:10px}.gal button{flex:none;width:64px;height:80px;padding:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;background:var(--wash);scroll-snap-align:start}.gal button[aria-current=true]{outline:2px solid var(--primary)}.gal img{width:100%;height:100%;object-fit:cover}
 /* Product cards */
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:22px 14px}
 @media(min-width:860px){.grid{grid-template-columns:repeat(4,1fr);gap:36px 22px}}
@@ -191,8 +193,12 @@ function badge(){var n=get().reduce(function(a,b){return a+b.qty},0);document.qu
 window.VD={get:get,set:set,add:function(id){var c=get(),f=c.find(function(x){return x.id===id});if(f)f.qty=Math.min(f.qty+1,10);else c.push({id:id,qty:1});set(c)}};
 badge();
 document.querySelectorAll('[data-add]').forEach(function(b){b.addEventListener('click',function(){VD.add(b.dataset.add);var o=b.textContent;b.textContent=T.addedToCart||'Added to cart';setTimeout(function(){b.textContent=o},1400)})});
-var chips=document.querySelectorAll('.chip');
-chips.forEach(function(ch){ch.addEventListener('click',function(){chips.forEach(function(x){x.setAttribute('aria-pressed','false')});ch.setAttribute('aria-pressed','true');var c=ch.dataset.cat;document.querySelectorAll('.card[data-cat]').forEach(function(card){card.style.display=(!c||card.dataset.cat===c)?'':'none'})})});
+var chips=document.querySelectorAll('.chip'),cat='',q=document.getElementById('q'),so=document.getElementById('sort'),grid=document.getElementById('grid');
+function apply(){var t=q?q.value.trim().toLowerCase():'',n=0;document.querySelectorAll('.card[data-cat]').forEach(function(card){var ok=(!cat||card.dataset.cat===cat)&&(!t||(card.dataset.name||'').indexOf(t)>-1);card.style.display=ok?'':'none';if(ok)n++});var nm=document.getElementById('nomatch');if(nm)nm.hidden=n>0}
+chips.forEach(function(ch){ch.addEventListener('click',function(){chips.forEach(function(x){x.setAttribute('aria-pressed','false')});ch.setAttribute('aria-pressed','true');cat=ch.dataset.cat;apply()})});
+if(q)q.addEventListener('input',apply);
+if(so&&grid){var orig=[].slice.call(grid.children);so.addEventListener('change',function(){var cs=orig.slice();if(so.value!=='new')cs.sort(function(a,b){return (so.value==='low'?1:-1)*((+a.dataset.price)-(+b.dataset.price))});cs.forEach(function(x){grid.appendChild(x)})})}
+document.querySelectorAll('.gal button').forEach(function(b){b.addEventListener('click',function(){var m=document.getElementById('mainimg');if(m){m.src=b.dataset.src}document.querySelectorAll('.gal button').forEach(function(x){x.setAttribute('aria-current','false')});b.setAttribute('aria-current','true')})});
 var ls=document.getElementById('langsel');
 if(ls)ls.addEventListener('change',function(){var u=new URL(location.href);u.searchParams.set('lang',ls.value);location.href=u.toString()});
 })();
@@ -280,7 +286,7 @@ const pctOff = (pr: ProductRow) => (pr.mrp && pr.mrp > pr.price ? Math.round(((p
 function card(shop: Shop, T: Tr, pr: ProductRow): Raw {
   const sold = pr.sold_out === 1 || pr.stock <= 0;
   const off = pctOff(pr);
-  return html`<a class="card" href="${base(shop)}/p/${pr.id}" data-cat="${pr.category ?? ""}">
+  return html`<a class="card" href="${base(shop)}/p/${pr.id}" data-cat="${pr.category ?? ""}" data-name="${pr.name.toLowerCase()}" data-price="${pr.price}">
 <div class="im">${raw(`<img src="${esc(imgOf(shop, pr))}" alt="${esc(pr.name)}" loading="lazy" width="400" height="500">`)}${off >= 5 && !sold ? html`<span class="off">${T("offPct", { n: off })}</span>` : ""}</div>
 <div class="tx"><h3>${pr.name}</h3><div><span class="price">${rupees(pr.price)}</span>${pr.mrp && pr.mrp > pr.price ? html`<span class="mrp">${rupees(pr.mrp)}</span>` : ""}</div>${sold ? html`<span class="tag so">${T("soldOut")}</span>` : ""}</div></a>`;
 }
@@ -347,8 +353,9 @@ export function homePage(shop: Shop, L: Lang, products: ProductRow[], botNumber?
           })}</div></div></section>`
         : "",
     featured_products: () => html`<section id="collection"><div class="wrap"><div class="shead"><h2>${T("featured")}</h2>${products.length > 8 ? html`<a href="#collection">${T("viewAll")}</a>` : ""}</div>
+${products.length > 4 ? html`<div class="tools"><input type="search" id="q" placeholder="${T("searchPh")}" aria-label="${T("searchPh")}" autocomplete="off"><select id="sort" aria-label="${T("sortLabel")}"><option value="new">${T("sortNew")}</option><option value="low">${T("sortLow")}</option><option value="high">${T("sortHigh")}</option></select></div>` : ""}
 ${cats.length > 1 ? html`<div class="chips" role="group" aria-label="${T("collection")}"><button class="chip" aria-pressed="true" data-cat="">${T("all")}</button>${cats.map((c) => html`<button class="chip" aria-pressed="false" data-cat="${c}">${c}</button>`)}</div>` : ""}
-${products.length ? html`<div class="grid">${products.map((x) => card(shop, T, x))}</div>` : html`<div class="panel">${T("noProducts")}</div>`}</div></section>
+${products.length ? html`<div class="grid" id="grid">${products.map((x) => card(shop, T, x))}</div><p class="panel" id="nomatch" hidden>${T("noMatch")}</p>` : html`<div class="panel">${T("noProducts")}</div>`}</div></section>
 <section class="how"><div class="wrap"><div class="shead"><h2>${T("howTitle")}</h2></div><ol class="steps"><li>${T("how1")}</li><li>${T("how2")}</li><li>${T("how3")}</li></ol></div></section>`,
     story: () => html`<section class="story"><div class="wrap"><div class="mono" aria-hidden="true">${initials}</div><div><span class="eyebrow">${T("navAbout")}</span><h2>${shop.name}</h2><p>${story}</p><p><a class="btn ghost" href="${base(shop)}/about">${T("navAbout")}</a></p></div></div></section>`,
     location: () =>
@@ -363,7 +370,7 @@ ${products.length ? html`<div class="grid">${products.map((x) => card(shop, T, x
   return layout(shop, L, title, raw(body + bar), { origin, path: "", image: heroImg, ld: origin ? storeLd(shop, origin, jewel) : undefined });
 }
 
-export function productPage(shop: Shop, L: Lang, pr: ProductRow, images: { url: string }[], botNumber?: string | null, origin = ""): string {
+export function productPage(shop: Shop, L: Lang, pr: ProductRow, images: { url: string }[], botNumber?: string | null, origin = "", related: ProductRow[] = []): string {
   const T = trFor(L);
   let attrs: Record<string, unknown> = {};
   try {
@@ -384,7 +391,8 @@ export function productPage(shop: Shop, L: Lang, pr: ProductRow, images: { url: 
   const waBtn = wa ? html`<a class="btn wa" href="${wa}" rel="noopener">${T("whatsapp")}</a>` : "";
   const perk = (ico: string, t: UiKey) => html`<li>${raw(ICO[ico]!)}${T(t)}</li>`;
   const body = html`<div class="wrap"><nav class="crumbs" aria-label="breadcrumb"><a href="${base(shop)}">${T("home")}</a> / ${pr.category ? html`<a href="${base(shop)}/c/${encodeURIComponent(pr.category)}" style="text-transform:capitalize">${pr.category}</a> / ` : ""}<span>${pr.name}</span></nav><div class="pd">
-<div class="im">${raw(`<img src="${esc(img)}" alt="${esc(pr.name)}" width="800" height="1000">`)}</div>
+<div><div class="im">${raw(`<img id="mainimg" src="${esc(img)}" alt="${esc(pr.name)}" width="800" height="1000">`)}</div>
+${images.length > 1 ? html`<div class="gal">${images.map((im, i) => safeUrl(im.url) ? html`<button type="button" data-src="${safeUrl(im.url)}" aria-current="${i === 0 ? "true" : "false"}" aria-label="${pr.name} ${i + 1}">${raw(`<img src="${esc(safeUrl(im.url))}" alt="" loading="lazy">`)}</button>` : "")}</div>` : ""}</div>
 <div><h1>${pr.name}</h1>
 <p class="pr"><span class="price">${rupees(pr.price)}</span>${pr.mrp && pr.mrp > pr.price ? html`<span class="mrp">${rupees(pr.mrp)}</span>` : ""}${off >= 5 ? html`<span class="off">${T("offPct", { n: off })}</span>` : ""}</p>
 <p class="fine">${T("inclTaxes")}</p>
@@ -394,7 +402,8 @@ ${sold ? html`<span class="tag so">${T("soldOut")}</span>` : pr.stock <= 3 ? htm
 <div class="acts">${addBtn}${waBtn}</div>
 <ul class="perks">${perk("pay", "trustPayTitle")}${perk("ship", "trustShipTitle")}${perk("check", "trustCheckTitle")}</ul>
 ${jewel ? html`<h2 style="font-size:22px;margin:26px 0 8px">${T("careTitle")}</h2><ul style="padding-inline-start:20px;color:var(--muted)"><li>${T("care1")}</li><li>${T("care2")}</li><li>${T("care3")}</li></ul>` : ""}
-<p style="margin-top:22px"><a href="${base(shop)}#collection">${T("moreProducts")}</a></p></div></div></div>
+<p style="margin-top:22px;display:flex;gap:16px;flex-wrap:wrap"><a href="${base(shop)}#collection">${T("moreProducts")}</a>${origin ? html`<a href="https://wa.me/?text=${encodeURIComponent(`${pr.name} ${rupees(pr.price)}\n${origin}${base(shop)}/p/${pr.id}`)}" rel="noopener">${T("shareWa")}</a>` : ""}</p></div></div>
+${related.length ? html`<section style="padding-top:24px"><div class="shead"><h2>${T("related")}</h2></div><div class="grid">${related.map((x) => card(shop, T, x))}</div></section>` : ""}</div>
 <div class="bar pdbar">${addBtn}${waBtn}</div>`;
   const ld = origin
     ? { "@context": "https://schema.org", "@type": "Product", name: pr.name, description: pr.description ?? pr.name, image: img.startsWith("http") ? img : origin + img, category: pr.category ?? undefined, brand: { "@type": "Brand", name: shop.name }, offers: { "@type": "Offer", priceCurrency: "INR", price: pr.price, availability: sold ? "https://schema.org/OutOfStock" : "https://schema.org/InStock", url: `${origin}${base(shop)}/p/${pr.id}`, seller: { "@type": "Organization", name: shop.name } } }
@@ -599,4 +608,10 @@ ${wa ? html`<a class="btn wa" href="${wa}" rel="noopener">${T("askOnWhatsapp")}<
 <a class="btn ghost" href="${b}/track">${T("trackOrder")}</a></div>
 ${products.length ? html`<h2 style="font-size:22px;text-align:start;margin:8px 0 14px">${T("featured")}</h2><div class="grid">${products.slice(0, 6).map((x) => card(shop, T, x))}</div>` : ""}</div>`;
   return layout(shop, L, `${shop.name} | ${T("shopNow")}`, body, { desc: shop.tagline ?? shop.name });
+}
+
+/** Friendly 404 inside a shop (unknown product, category or page). */
+export function notFoundPage(shop: Shop, L: Lang): string {
+  const T = trFor(L);
+  return layout(shop, L, `${T("notFoundTitle")} | ${shop.name}`, html`<div class="wrap page" style="text-align:center;padding:64px 20px"><h1>${T("notFoundTitle")}</h1><p>${T("notFoundText")}</p><p><a class="btn" href="${base(shop)}">${T("goHome")}</a></p></div>`);
 }
