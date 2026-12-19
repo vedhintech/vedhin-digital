@@ -36,3 +36,18 @@ describe("sales: payments and dashboard", () => {
     expect(await (await c.req("/pricing")).text()).toContain("₹499");
   });
 });
+
+describe("founder alerts by email", () => {
+  it("falls back to email when Telegram is not set", async () => {
+    const { telegram } = await import("../src/lib/notify");
+    const sent: string[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => { sent.push(String(url) + " " + String(init?.body)); return new Response("{}", { status: 200 }); }) as typeof fetch;
+    try {
+      const env = { ...setup().env, FOUNDER_EMAIL: "founder@example.com", RESEND_API_KEY: "k", MAIL_FROM: "alerts@example.com" };
+      expect(await telegram(env, "New hot lead")).toBe(true);
+      expect(sent[0]).toContain("api.resend.com");
+      expect(sent[0]).toContain("New hot lead");
+    } finally { globalThis.fetch = orig; }
+  });
+});

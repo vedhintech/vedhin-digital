@@ -77,3 +77,31 @@ free until paying clients come in.
 - Reading payment screenshots with AI (needs a paid AI tier, because the free tier may keep the data).
 - Instagram DM assistant (Meta app review needed).
 - Razorpay/Cashfree auto-payment, live courier tracking, Hindi AI calling agent.
+
+## Go-live steps (exact), app.vedhin.in
+Nothing here is done yet. Each step waits for the founder's yes. Hostinger keeps all existing vedhin.in records.
+
+1. GitHub: merge PR #5 into `main`.
+2. Cloudflare, Worker `vedhin-digital` (already exists, deploys from `main`): apply the new migrations once:
+   `npx wrangler d1 migrations apply vedhin-db --remote` (adds 0005 buyer_chats and 0006 payments).
+   Same for the preview DB: `npx wrangler d1 migrations apply vedhin-db-preview --remote`.
+   The Worker keeps running the hourly jobs (cron). Check its secrets: SESSION_SECRET, ADMIN_PASSWORD, ADMIN_TOTP_SECRET.
+3. Cloudflare, new Pages project (name `vedhin-app`): Workers & Pages, Create, Pages, Connect to Git,
+   repo `vedhintech/vedhin-digital`, production branch `main`, build command `npm run build:pages`,
+   build output directory `dist`.
+4. Pages project, Settings, Bindings and variables:
+   - Production: D1 `DB` = vedhin-db, R2 `MEDIA` = vedhin-media, variables APP_ENV=production, AI_PROVIDER as on
+     the Worker, and the same secrets as the Worker. SESSION_SECRET must be exactly the same value as the Worker's,
+     or order links and logins made by one will not open on the other.
+   - Preview: D1 `DB` = vedhin-db-preview, APP_ENV=preview, AI_PROVIDER=stub, its own secrets.
+   - Compatibility date 2025-01-01 (same as wrangler.toml).
+5. Pages project, Custom domains, Set up a domain: `app.vedhin.in`. Cloudflare then shows the CNAME target
+   (`vedhin-app.pages.dev` if the project name is vedhin-app).
+6. Hostinger, DNS of vedhin.in, add ONE record: Type CNAME, Name `app`, Target `vedhin-app.pages.dev`,
+   TTL default. Do not change @, www, crm, MX, TXT (SPF), autodiscover or autoconfig.
+7. Wait until Pages shows app.vedhin.in as Active (SSL issued), then open https://app.vedhin.in/health:
+   it must say status ok and db true. Shops then open at https://app.vedhin.in/s/<shop>.
+8. Later, when WhatsApp is ready: webhook URL https://app.vedhin.in/webhooks/whatsapp and the WHATSAPP_* secrets on
+   the Pages project (the Worker needs them too for cron alerts). BUYER_BOT=on when ready.
+9. Alerts by email instead of Telegram (optional): FOUNDER_EMAIL, RESEND_API_KEY, MAIL_FROM. Resend's free plan
+   asks for a few DNS records for the sending domain: these are extra Hostinger records and need their own yes.

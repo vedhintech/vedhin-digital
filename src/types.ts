@@ -24,6 +24,8 @@ export interface Env {
   BUYER_BOT?: string;
   RESEND_API_KEY?: string;
   MAIL_FROM?: string;
+  /** Founder alerts by email when Telegram is not configured (needs RESEND_API_KEY and MAIL_FROM). */
+  FOUNDER_EMAIL?: string;
 }
 
 export interface Shop {

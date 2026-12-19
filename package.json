@@ -10,7 +10,8 @@
     "test": "vitest run",
     "db:migrate:remote": "wrangler d1 migrations apply vedhin-db --remote",
     "db:migrate:local": "wrangler d1 migrations apply vedhin-db --local",
-    "preview": "tsx scripts/preview-server.ts"
+    "preview": "tsx scripts/preview-server.ts",
+    "build:pages": "node scripts/build-pages.mjs"
   },
   "dependencies": {
     "hono": "^4.6.0",
