@@ -12,7 +12,8 @@ import { whatsappText } from "../lib/notify";
 import { attrsFromForm, saveImage, PRODUCT_LIMIT } from "../lib/seller";
 import { parseTheme, sanitizeThemePatch } from "../lib/theme";
 import { getAiProvider } from "../ai/provider";
-import { portal, loginPage, productForm, themeForm, chipFor, ORDER_FILTERS, html, raw, rupees, safeUrl } from "../views/portal";
+import { portal, loginPage, productForm, themeForm, chipFor, assistantPage, ORDER_FILTERS, html, raw, rupees, safeUrl } from "../views/portal";
+import { assistantTurn, loadState, saveState, freshState } from "../lib/seller-assistant";
 
 export const seller = new Hono<AppBindings>();
 seller.use("/seller/*", sameOrigin);
@@ -183,6 +184,44 @@ seller.post("/seller/products/:id/soldout", async (c) => {
 seller.post("/seller/products/:id/delete", async (c) => {
   await c.env.DB.prepare("UPDATE products SET active = 0 WHERE id = ? AND shop_id = ?").bind(c.req.param("id"), c.var.shop.id).run();
   return c.redirect(back("/seller/products", "Product removed."));
+});
+
+// ---- Vedhin assistant (guided chat, no AI calls) ----
+const HOME_Q = ["नया प्रोडक्ट जोड़ें", "मेरे प्रोडक्ट", "आज के ऑर्डर", "मदद"];
+seller.get("/seller/assistant", async (c) => {
+  const shop = c.var.shop;
+  let st = await loadState(c.env, shop.id);
+  let quick: string[] = HOME_Q;
+  if (!st.log.length) {
+    const out = await assistantTurn(c.env, shop, freshState(), { text: "" });
+    st = out.state; quick = out.quick;
+    await saveState(c.env, shop.id, st);
+  } else {
+    // Buttons for this turn come from the last answer (labels only; each one just sends its own text back).
+    try {
+      const q = JSON.parse(c.req.query("q") ?? "null");
+      quick = Array.isArray(q) ? q.filter((x): x is string => typeof x === "string").slice(0, 8).map((x) => x.slice(0, 40)) : st.step === "idle" ? HOME_Q : [];
+    } catch { quick = st.step === "idle" ? HOME_Q : []; }
+  }
+  c.header("Cache-Control", "no-store");
+  return c.html(assistantPage(shop, st.log, quick, flash(c)));
+});
+seller.post("/seller/assistant", async (c) => {
+  const shop = c.var.shop;
+  if (!rateLimit(`assist:${shop.id}`, 120, 10 * 60_000)) return c.redirect(back("/seller/assistant", undefined, "Too many messages. Wait a few minutes."));
+  const form = await c.req.parseBody();
+  const text = typeof form.text === "string" ? form.text : "";
+  let image: string | null = null;
+  if (form.image instanceof File && form.image.size > 0) {
+    image = await saveImage(c.env, shop.id, form.image);
+    if (!image) return c.redirect(back("/seller/assistant", undefined, "Send a JPG, PNG or WebP photo up to 5 MB."));
+  }
+  if (!text.trim() && !image) return c.redirect("/seller/assistant");
+  const st = await loadState(c.env, shop.id);
+  const out = await assistantTurn(c.env, shop, st, { text, image });
+  await saveState(c.env, shop.id, out.state);
+  // Quick replies for the next turn are rebuilt from the state on GET; keep them for this view via a short cookie-free hint.
+  return c.redirect("/seller/assistant?q=" + encodeURIComponent(JSON.stringify(out.quick)).slice(0, 1500));
 });
 
 // AI draft from photo (limited, goes through AiProvider; stub unless configured)

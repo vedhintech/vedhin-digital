@@ -10,7 +10,7 @@ h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:22px 0 8px}a{color:var
 .w{max-width:720px;margin:0 auto;padding:16px}
 .top{background:var(--s);border-bottom:1px solid var(--b);padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
 .top b{font-size:17px}
-.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--s);border-top:1px solid var(--b);display:grid;grid-template-columns:repeat(5,1fr);z-index:9}
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--s);border-top:1px solid var(--b);display:grid;grid-template-columns:repeat(6,1fr);z-index:9}
 .tabs a{display:grid;place-items:center;min-height:62px;font-size:13px;text-decoration:none;color:var(--m);padding:6px}
 .tabs a[aria-current=page]{color:var(--p);font-weight:700;box-shadow:inset 0 3px var(--p)}
 .card{background:var(--s);border:1px solid var(--b);border-radius:14px;padding:14px;margin:10px 0}
@@ -26,9 +26,17 @@ textarea{min-height:90px}input[type=checkbox]{width:24px;min-height:24px}.cb{dis
 .thumb{width:56px;height:70px;border-radius:8px;object-fit:cover;background:var(--b)}
 .muted{color:var(--m);font-size:14px}.sw{display:flex;gap:8px;flex-wrap:wrap}.sw label{display:flex;align-items:center;gap:8px;margin:0;font-weight:500;border:1px solid var(--b);border-radius:10px;padding:8px 12px;background:#fff}.sw input{width:auto;min-height:auto}
 :focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.chat{display:flex;flex-direction:column;gap:8px;margin:12px 0 150px}.bub{max-width:86%;padding:10px 13px;border-radius:14px;white-space:pre-wrap;word-break:break-word;line-height:1.45}
+.bub.me{align-self:flex-end;background:var(--p);color:#fff;border-bottom-right-radius:4px}.bub.bot{align-self:flex-start;background:var(--s);border:1px solid var(--b);border-bottom-left-radius:4px}
+.bub img{display:block;max-width:180px;border-radius:10px;margin-bottom:6px}
+.composer{position:fixed;left:0;right:0;bottom:62px;background:var(--bg);border-top:1px solid var(--b);padding:8px 10px;z-index:8}
+.composer .in{display:flex;gap:6px;max-width:720px;margin:0 auto}.composer input[type=text]{flex:1;min-height:46px}
+.composer .qk{display:flex;gap:6px;overflow-x:auto;max-width:720px;margin:0 auto 8px;padding-bottom:2px}.composer .qk button{flex:none;min-height:38px;border:1px solid var(--b);background:var(--s);border-radius:99px;padding:0 14px;font:500 14px 'Hind',sans-serif;cursor:pointer;color:var(--t)}
+.cam{display:inline-grid;place-items:center;min-width:48px;min-height:46px;border:1px solid var(--b);border-radius:10px;background:var(--s);cursor:pointer;font-size:20px}.cam input{position:absolute;width:1px;height:1px;opacity:0}
+@media(max-width:380px){.tabs a{font-size:11px;padding:4px}}
 `;
 
-type Tab = "home" | "orders" | "products" | "shop" | "help";
+type Tab = "home" | "orders" | "products" | "shop" | "help" | "chat";
 
 export function portal(shop: Shop, active: Tab, title: string, body: Raw | string, flash?: { m?: string; e?: string }): string {
   const tab = (id: Tab, href: string, label: string) => `<a href="${href}" ${active === id ? 'aria-current="page"' : ""}>${label}</a>`;
@@ -36,7 +44,7 @@ export function portal(shop: Shop, active: Tab, title: string, body: Raw | strin
 <link rel="manifest" href="/seller/manifest.webmanifest"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind:wght@400;500;600&display=swap"><style>${CSS}</style></head><body>
 <div class="top"><b>${esc(shop.name)}</b><form method="post" action="/seller/logout"><button class="btn s" style="min-height:40px">Logout</button></form></div>
 <div class="w">${flash?.m ? `<div class="msg" role="status">${esc(flash.m)}</div>` : ""}${flash?.e ? `<div class="msg e" role="alert">${esc(flash.e)}</div>` : ""}${body}</div>
-<nav class="tabs" aria-label="Menu">${tab("home", "/seller", "Home")}${tab("orders", "/seller/orders", "Orders")}${tab("products", "/seller/products", "Products")}${tab("shop", "/seller/shop", "Shop")}${tab("help", "/seller/help", "Help")}</nav></body></html>`;
+<nav class="tabs" aria-label="Menu">${tab("home", "/seller", "Home")}${tab("orders", "/seller/orders", "Orders")}${tab("products", "/seller/products", "Products")}${tab("chat", "/seller/assistant", "Assistant")}${tab("shop", "/seller/shop", "Shop")}${tab("help", "/seller/help", "Help")}</nav></body></html>`;
 }
 
 export function loginPage(error?: string): string {
@@ -103,3 +111,16 @@ export function themeForm(shop: Shop): Raw {
 }
 
 export { rupees, safeUrl, html, raw, esc };
+
+/** Seller assistant chat: server-rendered, works without JavaScript (the photo picker sends itself when JS is on). */
+export function assistantPage(shop: Shop, log: { me: boolean; text: string; image?: string | null }[], quick: string[], fl?: { m?: string; e?: string }): string {
+  const bubbles = log.map((m) => html`<div class="bub ${m.me ? "me" : "bot"}">${safeUrl(m.image) ? raw(`<img src="${esc(safeUrl(m.image))}" alt="">`) : ""}${m.text}</div>`);
+  const body = html`<h1>Vedhin assistant</h1><p class="muted">Add products and change prices by chat. Nothing goes on your site until you say yes.</p>
+<div class="chat" id="chat" role="log" aria-live="polite">${bubbles}</div>
+<form class="composer" method="post" action="/seller/assistant" enctype="multipart/form-data" id="af">
+${quick.length ? html`<div class="qk">${quick.map((q) => html`<button type="submit" name="text" value="${q}">${q}</button>`)}</div>` : ""}
+<div class="in"><label class="cam" title="Photo">📷<input type="file" name="image" accept="image/jpeg,image/png,image/webp" id="pic" aria-label="Photo"></label>
+<input type="text" name="text" id="txt" maxlength="600" autocomplete="off" placeholder="Type here / यहाँ लिखें" aria-label="Message"><button class="btn" type="submit" name="send" value="1">Send</button></div></form>
+<script>(function(){var c=document.getElementById('chat');if(c)window.scrollTo(0,document.body.scrollHeight);var p=document.getElementById('pic');if(p)p.addEventListener('change',function(){if(p.files&&p.files.length){var t=document.getElementById('txt');if(t)t.removeAttribute('name');document.getElementById('af').submit()}});var f=document.getElementById('af');f&&f.addEventListener('submit',function(e){var s=e.submitter;if(s&&s.name==='text'){var t=document.getElementById('txt');if(t)t.removeAttribute('name')}})})();</script>`;
+  return portal(shop, "chat", "Assistant", body, fl);
+}
