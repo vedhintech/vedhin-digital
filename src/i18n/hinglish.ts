@@ -8,4 +8,5 @@ export const t = {
   invalidInput: "Details sahi nahi hain, dobara check karein.",
 } as const;
 
-export const PRICING = { setup: 1999, support: 499, extraChange: 99 } as const;
+/** Setup ₹499: founder decision 19 Dec 2026. Monthly support price is still to be decided by the founder. */
+export const PRICING = { setup: 499, support: 499, extraChange: 99 } as const;

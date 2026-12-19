@@ -5,6 +5,13 @@ ready-made templates per category (jewellery first), auto-filled from the shop's
 WhatsApp, with WhatsApp chat for changes and a WhatsApp assistant for the seller's buyers. Everything must run
 free until paying clients come in.
 
+## Hosting decision: Cloudflare for everything, Hostinger only for DNS (founder, 19 Dec)
+- Hostinger is shared hosting with other sites (vedhin.com, aasrahproperties.com, rochevents.in): no client site,
+  bot or API runs there. Only one DNS record is added in Hostinger's vedhin.in zone: `app` CNAME to a Cloudflare
+  Pages project. The existing records (@, www, crm, MX, SPF, autodiscover/autoconfig) are not touched.
+- Cloudflare Workers custom domains need the zone on Cloudflare, Pages accepts a subdomain CNAME from outside, so
+  the app will also be deployed as a Pages project for `app.vedhin.in`; the hourly jobs stay on the Worker.
+
 ## Hosting decision: stay on Cloudflare Workers (free)
 - One app serves every shop. The free plan gives 100,000 requests a day, D1 database and R2 photo storage free tiers.
 - Vercel or GitHub Pages can host only the pages, not the order system, bots and database, so they would need a
@@ -45,8 +52,10 @@ free until paying clients come in.
    mobile shop and accessories, then more categories. Category SVG logo maker, licensed demo photo set.
 3. Builder: enter business name, Google Maps link, phone, social links in the founder panel (or a builder chat)
    and the site is ready with logo and template. Lead CSV import already exists.
-4. Founder money view: Rs 499 plan, sales and revenue dashboard (paid shops, money in, renewals due), and a
-   payment hook for Vedhin Technology's own gateway (Razorpay/Cashfree in Vedhin's name, added later).
+4. Founder money view: DONE in part on this branch: setup price Rs 499, "Mark as paid" records the amount
+   (payments table, migration 0006), Performance page shows money in this month and all time. Still to come:
+   renewals due, and Vedhin Technology's own gateway (Razorpay/Cashfree in Vedhin's name) writing to payments.
+   Monthly support price is not decided yet (code still says Rs 499/month).
 5. Smarter buyer assistant: Instagram links on every product, "order on WhatsApp" from a product, order
    summary in chat, cheap AI only for questions the rules cannot answer (budget capped per shop).
 6. Later: client's own domain or hosting (export or point the domain), monthly maintenance plan, Instagram DM

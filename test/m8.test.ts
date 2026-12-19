@@ -13,7 +13,7 @@ describe("M8 launch kit", () => {
     const r = await c.req("/pricing");
     expect(r.status).toBe(200);
     const t = await r.text();
-    expect(t).toContain("1,999");
+    expect(t).toContain("₹499");
     expect(t).toContain("499");
   });
   it("backup needs admin login", async () => {

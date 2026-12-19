@@ -9,6 +9,7 @@ import { secretOf, isDeployed } from "../lib/secret";
 import { rateLimit, dbRateLimit, clientIp } from "../lib/rate";
 import { verifyTotp, newTotpSecret } from "../lib/totp";
 import { personalMessage, personalWaLink } from "../lib/outreach";
+import { PRICING } from "../i18n/hinglish";
 import { newId } from "../lib/id";
 import { parseCsv } from "../lib/csv";
 import { buildDemoShop, type LeadRow } from "../lib/demo";
@@ -114,11 +115,11 @@ admin.get("/admin", async (c) => {
   const { results: expiring } = await db.prepare("SELECT s.name, s.slug, s.expires_at, l.id lid FROM shops s LEFT JOIN leads l ON l.shop_id = s.id WHERE s.status = 'preview' AND s.expires_at IS NOT NULL AND s.expires_at < ? ORDER BY s.expires_at LIMIT 5").bind(new Date(now.getTime() + 7 * 86400_000).toISOString()).all<{ name: string; slug: string; expires_at: string; lid: string | null }>();
   const { results: recent } = await db.prepare("SELECT at, action, target FROM audit_log ORDER BY at DESC LIMIT 6").all<{ at: string; action: string; target: string }>();
   const cap = outreachCap(c.env);
-  const revenue = paidShops * 1999 + support * 499;
+  const revenue = paidShops * PRICING.setup + support * PRICING.support;
   const date = now.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" });
   const funnel = STAGES.filter((s) => cnt[s]).map((s) => html`<i style="flex:${cnt[s]};background:${STAGE_COLOR[s]}" title="${STAGE_LABEL[s]}: ${cnt[s]}"></i>`);
   const body = html`${pageHead("Overview", date, html`<a class="btn s" href="/admin/leads/import">${icon("upload", 16)}Import CSV</a><a class="btn" href="/admin/leads/new">${icon("plus", 16)}Add lead</a>`)}
-<div class="kpis">${kpi("Total leads", total, `${demos} with a demo website`)}${kpi("Hot leads", cnt.hot ?? 0, (cnt.hot ?? 0) ? "Call these first" : "Score 7 or more becomes hot", "hot")}${kpi("Live shops", live, `${paidShops} paid so far`)}${kpi("Monthly value", rupees(revenue), `${rupees(paidShops * 1999)} setup + ${rupees(support * 499)}/month`)}</div>
+<div class="kpis">${kpi("Total leads", total, `${demos} with a demo website`)}${kpi("Hot leads", cnt.hot ?? 0, (cnt.hot ?? 0) ? "Call these first" : "Score 7 or more becomes hot", "hot")}${kpi("Live shops", live, `${paidShops} paid so far`)}${kpi("Monthly value", rupees(revenue), `${rupees(paidShops * PRICING.setup)} setup + ${rupees(support * PRICING.support)}/month`)}</div>
 <div class="stack">
 <div class="panel"><div class="panel-h"><h2>Pipeline</h2><a class="sm" href="/admin/leads">View all leads</a></div><div class="panel-b">
 ${total ? html`<div class="funnel" role="img" aria-label="Leads by stage">${funnel}</div><div class="legend">${STAGES.map((s) => html`<a href="/admin/leads?stage=${s}"><i style="--c:${STAGE_COLOR[s]}"></i>${STAGE_LABEL[s]}<b>${cnt[s] ?? 0}</b></a>`)}</div>` : empty("No leads yet", "Add your first lead or import a CSV to start the pipeline.", html`<a class="btn" href="/admin/leads/new">${icon("plus", 16)}Add lead</a>`)}</div></div>
@@ -359,7 +360,7 @@ admin.get("/admin/shops", async (c) => {
   const body = html`${pageHead("Shops", `${results.length} shop${results.length === 1 ? "" : "s"}`)}
 <div class="panel">${results.length ? results.map((s) => html`<div class="shop"><div class="row" style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap"><div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:16px">${s.name}</b>${statusBadge(s.status)}</div>
 <div class="muted sm" style="margin-top:4px">${planLabel[s.plan] ?? s.plan}  |  ${s.products} products  |  ${s.orders} orders  |  ${s.expires_at ? `Ends ${fmtDate(s.expires_at)}` : "No expiry"}</div></div>
-<div class="acts"><a class="btn s sm" href="/s/${s.slug}" target="_blank" rel="noopener">${icon("external", 14)}Open preview</a><button type="button" class="btn s sm" data-copy="/s/${s.slug}" onclick="navigator.clipboard.writeText(location.origin+this.dataset.copy).then(function(){this.textContent='Copied'}.bind(this))">Copy link</button>${s.paid_at || s.status === "live" ? "" : html`<form method="post" action="/admin/shops/${s.id}/paid"><button class="btn ok sm">Mark as paid</button></form>`}</div></div>
+<div class="acts"><a class="btn s sm" href="/s/${s.slug}" target="_blank" rel="noopener">${icon("external", 14)}Open preview</a><button type="button" class="btn s sm" data-copy="/s/${s.slug}" onclick="navigator.clipboard.writeText(location.origin+this.dataset.copy).then(function(){this.textContent='Copied'}.bind(this))">Copy link</button>${s.paid_at || s.status === "live" ? "" : html`<form method="post" action="/admin/shops/${s.id}/paid" style="display:flex;gap:6px;align-items:center"><input name="amount" inputmode="numeric" value="${PRICING.setup}" aria-label="Amount received" style="width:72px;min-height:32px"><select name="method" aria-label="Paid by" style="min-height:32px"><option value="upi">UPI</option><option value="cash">Cash</option><option value="bank">Bank</option></select><button class="btn ok sm">Mark as paid</button></form>`}</div></div>
 <details class="more" style="margin-top:12px"><summary>${icon("arrow", 14)}Manage</summary>
 <form method="post" action="/admin/shops/${s.id}" class="inl"><div><label>Status</label><select name="status">${["preview", "live", "suspended", "expired"].map((x) => html`<option value="${x}" ${s.status === x ? "selected" : ""}>${x.charAt(0).toUpperCase() + x.slice(1)}</option>`)}</select></div>
 <div><label>Expiry date (empty = never)</label><input type="date" name="expires" value="${s.expires_at?.slice(0, 10) ?? ""}"></div>
@@ -388,6 +389,13 @@ admin.post("/admin/shops/:id/extend", async (c) => {
 });
 admin.post("/admin/shops/:id/paid", async (c) => {
   const id = c.req.param("id");
+  // Record the money actually received (sales dashboard). Defaults to the setup price.
+  const f = await c.req.parseBody();
+  const amount = Math.round(Number(f.amount ?? PRICING.setup));
+  const method = ["upi", "cash", "bank", "gateway"].includes(String(f.method ?? "upi")) ? String(f.method ?? "upi") : "upi";
+  const ref = String(f.ref ?? "").replace(/[^A-Za-z0-9 _-]/g, "").slice(0, 40);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000) return c.redirect(go("/admin/shops", undefined, "Enter the amount received in rupees."));
+  if (amount > 0) await c.env.DB.prepare("INSERT INTO payments (id, shop_id, at, amount, kind, method, ref) VALUES (?,?,?,?,?,?,?)").bind(newId(), id, new Date().toISOString(), amount, "setup", method, ref || null).run();
   await c.env.DB.prepare("UPDATE shops SET status = 'live', plan = CASE WHEN plan = 'none' THEN 'setup' ELSE plan END, expires_at = NULL, paid_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
   await c.env.DB.prepare("UPDATE leads SET stage = 'paid' WHERE shop_id = ?").bind(id).run();
   await audit(c.env, "shop_paid", id);
@@ -414,10 +422,17 @@ admin.get("/admin/stats", async (c) => {
     one(c.env, "SELECT COUNT(*) n FROM leads WHERE stage = 'hot'"), one(c.env, "SELECT COUNT(*) n FROM shops WHERE paid_at IS NOT NULL"),
     one(c.env, "SELECT COUNT(*) n FROM shops WHERE plan = 'support'"), one(c.env, "SELECT COUNT(*) n FROM consents WHERE revoked_at IS NOT NULL"),
   ]);
+  const monthStart = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7) + "-01T00:00:00+05:30";
+  const [allIn, monthIn] = await Promise.all([
+    one(c.env, "SELECT COALESCE(SUM(amount),0) n FROM payments"),
+    one(c.env, "SELECT COALESCE(SUM(amount),0) n FROM payments WHERE at >= ?", new Date(monthStart).toISOString()),
+  ]);
+  const { results: pays } = await c.env.DB.prepare("SELECT p.at, p.amount, p.method, p.kind, s.name FROM payments p LEFT JOIN shops s ON s.id = p.shop_id ORDER BY p.at DESC LIMIT 20").all<{ at: string; amount: number; method: string; kind: string; name: string | null }>();
   const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) + "%" : "-");
   const steps: [string, number, string][] = [["Leads added", leads, ""], ["Contacted", called, pct(called, leads) + " of leads"], ["Gave permission", perm, pct(perm, called) + " of contacted"], ["Demo built", demos, pct(demos, leads) + " of leads"], ["Paid", paid, pct(paid, demos) + " of demos"]];
   const body = html`${pageHead("Performance", "How leads move from first call to paid shop.")}
-<div class="kpis">${kpi("Setup revenue", rupees(paid * 1999), `${paid} paid shop${paid === 1 ? "" : "s"}`)}${kpi("Monthly support", rupees(support * 499), `${support} support plan${support === 1 ? "" : "s"}`)}${kpi("Hot leads", hot, "Ready for a closing call", "hot")}${kpi("Opt-outs", optouts, "Permission withdrawn or STOP")}</div>
+<div class="kpis">${kpi("Money in this month", rupees(monthIn), "Recorded with Mark as paid")}${kpi("Money in, all time", rupees(allIn), `${paid} paid shop${paid === 1 ? "" : "s"}`)}${kpi("Monthly support", rupees(support * PRICING.support), `${support} support plan${support === 1 ? "" : "s"}`)}${kpi("Hot leads", hot, "Ready for a closing call", "hot")}</div>
+<div class="panel" style="margin-bottom:16px;overflow-x:auto"><div class="panel-h"><h2>Recent payments</h2></div>${pays.length ? html`<table class="tbl"><thead><tr><th>When</th><th>Shop</th><th>Paid by</th><th class="r">Amount</th></tr></thead><tbody>${pays.map((p) => html`<tr><td style="white-space:nowrap">${fmt(p.at)}</td><td class="who">${p.name ?? "-"}</td><td>${p.method.toUpperCase()}</td><td class="r"><b>${rupees(p.amount)}</b></td></tr>`)}</tbody></table>` : html`<div class="panel-b"><p class="muted" style="margin:0">No payments yet. Use Mark as paid on the Shops page when a client pays.</p></div>`}</div>
 <div class="panel"><div class="panel-h"><h2>Conversion</h2></div><table class="tbl"><thead><tr><th>Step</th><th class="r">Count</th><th class="r">Conversion</th></tr></thead><tbody>${steps.map(([a, b, d]) => html`<tr><td>${a}</td><td class="r"><b>${b}</b></td><td class="r muted">${d || "-"}</td></tr>`)}</tbody></table></div>`;
   return c.html(page("Performance", "stats", body, fl(c)));
 });

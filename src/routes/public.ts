@@ -1,3 +1,4 @@
+import { PRICING } from "../i18n/hinglish";
 import { Hono } from "hono";
 import type { AppBindings } from "../types";
 
@@ -18,7 +19,7 @@ publicPages.get("/pricing", (c) =>
 <h1>Your online shop, built for you</h1>
 <p class="lead">We build your shop, add your products and keep it running. You sell. Payments go straight to your own UPI. We never hold your customers' money.</p>
 <div class="plans">
-<section class="plan"><b>Setup</b><div class="price">₹1,999 <small>one time</small></div><ul><li>Your own shop link, ready to share</li><li>Seller portal and WhatsApp assistant</li><li>Orders by UPI or cash on delivery</li><li>2 free change requests, then ₹99 each</li></ul></section>
+<section class="plan"><b>Setup</b><div class="price">₹${PRICING.setup.toLocaleString("en-IN")} <small>one time</small></div><ul><li>Your own shop link, ready to share</li><li>Seller portal and WhatsApp assistant</li><li>Orders by UPI or cash on delivery</li><li>2 free change requests, then ₹99 each</li></ul></section>
 <section class="plan"><b>Support (optional)</b><div class="price">₹499 <small>per month</small></div><ul><li>First month free</li><li>Fixes and help when you need it</li><li>Assistant usage included</li><li>Cancel any time</li></ul></section>
 </div>
 <h2>Add-ons</h2>
